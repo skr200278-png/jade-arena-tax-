@@ -1,0 +1,305 @@
+import avatarCommander from '../assets/images/avatar_commander_1796653568098.jpg';
+import imgEmeraldStriker from '../assets/images/game_emerald_striker_1796653567559.jpg';
+import imgVaultCracker from '../assets/images/game_vault_cracker_1796653568193.jpg';
+import imgRuneMatch from '../assets/images/game_rune_match_1796653568600.jpg';
+import imgAegisMines from '../assets/images/game_aegis_mines_1796653569958.jpg';
+import imgRoyalDice from '../assets/images/game_royal_dice_1796653570100.jpg';
+import type { GameTemplateType, SystemSettings, TemplateConfig } from '../types';
+
+export const DEFAULT_AVATAR_URL = avatarCommander;
+
+export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
+  appName: 'JadeArena',
+  logoUrl: '',
+  maintenanceMode: false,
+  maintenanceMessage: 'Scheduled maintenance is in progress. Please check back shortly.',
+  dailyCheckinBase: 75,
+  dailyCheckinStep: 25,
+  referralBonusPoints: 500,
+  minAccountAgeMinutes: 0,
+  conversionRatePtsPerUsd: 1000,
+  minWithdrawalPts: 1000,
+  withdrawalFeePct: 2,
+  adminTelegramIds: [],
+  taskCategories: ['Daily', 'Weekly', 'Social', 'Quiz', 'Special', 'Sponsored'],
+};
+
+export const ARTWORK_PRESETS = [
+  { label: 'Emerald Vault', url: imgEmeraldStriker },
+  { label: 'Cipher Dial', url: imgVaultCracker },
+  { label: 'Obsidian Runes', url: imgRuneMatch },
+  { label: 'Aegis Gems', url: imgAegisMines },
+  { label: 'Royal Dice', url: imgRoyalDice },
+];
+
+export interface BuilderTemplateDefinition {
+  type: GameTemplateType;
+  name: string;
+  category: string;
+  summary: string;
+  defaultInstructions: string;
+  defaultReward: number;
+  defaultMinScore: number;
+  defaultMaxReward: number;
+  defaultDurationLabel: string;
+  defaultConfig: TemplateConfig;
+  defaultThumbnail: string;
+}
+
+export const BUILDER_TEMPLATES: BuilderTemplateDefinition[] = [
+  {
+    type: 'quiz',
+    name: 'Quiz Game',
+    category: 'Quiz',
+    summary: 'Multi-question trivia challenge with instant option feedback and streak rewards.',
+    defaultInstructions: 'Answer each question carefully. Higher accuracy earns full reward points.',
+    defaultReward: 240,
+    defaultMinScore: 1,
+    defaultMaxReward: 300,
+    defaultDurationLabel: '3 questions',
+    defaultThumbnail: imgVaultCracker,
+    defaultConfig: {
+      durationSec: 45,
+      questions: [
+        {
+          question: 'Which currency powers the JadeArena rewards ledger?',
+          options: ['Emerald PTS', 'Copper Dust', 'Paper Scrip', 'Iron Shard'],
+          correctIndex: 0,
+        },
+        {
+          question: 'What is required before a withdrawal can be marked as Paid?',
+          options: ['Nothing', 'Verified payment reference', 'Random text', 'Self-approval'],
+          correctIndex: 1,
+        },
+        {
+          question: 'How are external HTML5 games safely hosted?',
+          options: ['Plain HTTP', 'Sandboxed HTTPS iframe', 'Direct eval()', 'Unverified scripts'],
+          correctIndex: 1,
+        },
+      ],
+    },
+  },
+  {
+    type: 'memory',
+    name: 'Memory Match',
+    category: 'Puzzle',
+    summary: 'Flip obsidian rune tiles to match pairs in as few moves as possible.',
+    defaultInstructions: 'Tap tiles to reveal hidden runes. Match all pairs cleanly for bonus points.',
+    defaultReward: 260,
+    defaultMinScore: 6,
+    defaultMaxReward: 320,
+    defaultDurationLabel: '12 tiles',
+    defaultThumbnail: imgRuneMatch,
+    defaultConfig: { gridSize: 12 },
+  },
+  {
+    type: 'number_puzzle',
+    name: 'Number Puzzle',
+    category: 'Puzzle',
+    summary: 'Classic 3x3 sliding tile cipher — arrange numbers 1 through 8 in order.',
+    defaultInstructions: 'Tap a tile adjacent to the empty slot to slide it into place.',
+    defaultReward: 280,
+    defaultMinScore: 1,
+    defaultMaxReward: 360,
+    defaultDurationLabel: '3x3 slide',
+    defaultThumbnail: imgAegisMines,
+    defaultConfig: { gridSize: 9 },
+  },
+  {
+    type: 'tap_challenge',
+    name: 'Tap Challenge',
+    category: 'Arcade',
+    summary: 'High-speed arcade reflex blitz — hit target beacons before the timer expires.',
+    defaultInstructions: 'Tap lit emerald targets rapidly during the countdown.',
+    defaultReward: 220,
+    defaultMinScore: 10,
+    defaultMaxReward: 300,
+    defaultDurationLabel: '15s blitz',
+    defaultThumbnail: imgEmeraldStriker,
+    defaultConfig: { durationSec: 15, targetTaps: 25 },
+  },
+  {
+    type: 'spin_wheel',
+    name: 'Spin Wheel',
+    category: 'Arcade',
+    summary: 'Interactive golden prize wheel with configurable reward slices.',
+    defaultInstructions: 'Tap Spin Wheel to launch the dial and claim the prize segment.',
+    defaultReward: 200,
+    defaultMinScore: 1,
+    defaultMaxReward: 500,
+    defaultDurationLabel: '1 spin',
+    defaultThumbnail: imgVaultCracker,
+    defaultConfig: { wheelPrizes: [50, 120, 80, 250, 100, 400, 75, 180] },
+  },
+  {
+    type: 'word_puzzle',
+    name: 'Word Puzzle',
+    category: 'Puzzle',
+    summary: 'Unscramble encrypted gaming terms by tapping letter tiles in order.',
+    defaultInstructions: 'Tap scrambled letter tiles in sequence to spell the hidden word.',
+    defaultReward: 250,
+    defaultMinScore: 1,
+    defaultMaxReward: 340,
+    defaultDurationLabel: '3 words',
+    defaultThumbnail: imgRoyalDice,
+    defaultConfig: { words: ['EMERALD', 'VAULT', 'ARENA', 'CIPHER', 'TROPHY'] },
+  },
+];
+
+export const INITIAL_SEED_GAMES = [
+  {
+    id: 'emerald-striker',
+    title: 'Emerald Striker',
+    description: 'Catch falling crystals & gold coins in 15s while dodging mines.',
+    category: 'Arcade',
+    thumbnailUrl: imgEmeraldStriker,
+    coverUrl: imgEmeraldStriker,
+    sourceType: 'template' as const,
+    templateType: 'emerald_striker' as const,
+    instructions: 'Tap emerald gems (+25) and gold crowns (+55). Avoid bombs (-30).',
+    rewardPoints: 250,
+    minScore: 40,
+    maxRewardLimit: 360,
+    dailyPlayLimit: 10,
+    durationLabel: '15s blitz',
+    featured: true,
+    enabled: true,
+    playCount: 0,
+    verifiedRevenue: 0,
+  },
+  {
+    id: 'vault-cracker',
+    title: 'Vault Cracker',
+    description: 'Lock the golden cipher across 3 escalating precision rings.',
+    category: 'Puzzle',
+    thumbnailUrl: imgVaultCracker,
+    coverUrl: imgVaultCracker,
+    sourceType: 'template' as const,
+    templateType: 'vault_cracker' as const,
+    instructions: 'Tap Lock Cipher when the golden needle crosses the glowing emerald zone.',
+    rewardPoints: 240,
+    minScore: 1,
+    maxRewardLimit: 300,
+    dailyPlayLimit: 10,
+    durationLabel: '3 stages',
+    featured: true,
+    enabled: true,
+    playCount: 0,
+    verifiedRevenue: 0,
+  },
+  {
+    id: 'aegis-mines',
+    title: 'Aegis Mines',
+    description: 'Uncover emerald gems & cash out before hitting a hidden mine.',
+    category: 'Strategy',
+    thumbnailUrl: imgAegisMines,
+    coverUrl: imgAegisMines,
+    sourceType: 'template' as const,
+    templateType: 'aegis_mines' as const,
+    instructions: 'Reveal safe tiles to grow your reward pool, then tap Cash Out anytime.',
+    rewardPoints: 300,
+    minScore: 1,
+    maxRewardLimit: 480,
+    dailyPlayLimit: 10,
+    durationLabel: 'Tactical',
+    featured: false,
+    enabled: true,
+    playCount: 0,
+    verifiedRevenue: 0,
+  },
+  {
+    id: 'rune-match',
+    title: 'Rune Memory',
+    description: 'Pair ancient obsidian runes with minimal flips.',
+    category: 'Puzzle',
+    thumbnailUrl: imgRuneMatch,
+    coverUrl: imgRuneMatch,
+    sourceType: 'template' as const,
+    templateType: 'memory' as const,
+    instructions: 'Flip 2 obsidian tiles at a time to match all 6 pairs.',
+    rewardPoints: 220,
+    minScore: 6,
+    maxRewardLimit: 320,
+    dailyPlayLimit: 10,
+    durationLabel: '12 tiles',
+    featured: false,
+    enabled: true,
+    playCount: 0,
+    verifiedRevenue: 0,
+  },
+  {
+    id: 'royal-dice',
+    title: 'Royal Dice Duel',
+    description: 'Call Over, Under, or Lucky 7 on obsidian dice.',
+    category: 'Strategy',
+    thumbnailUrl: imgRoyalDice,
+    coverUrl: imgRoyalDice,
+    sourceType: 'template' as const,
+    templateType: 'royal_dice' as const,
+    instructions: 'Predict the dice sum across 3 rolls. Lucky 7 pays the highest bonus.',
+    rewardPoints: 260,
+    minScore: 60,
+    maxRewardLimit: 400,
+    dailyPlayLimit: 10,
+    durationLabel: '3 rolls',
+    featured: false,
+    enabled: true,
+    playCount: 0,
+    verifiedRevenue: 0,
+  },
+];
+
+export const INITIAL_SEED_CATEGORIES = [
+  { id: 'cat-arcade', name: 'Arcade', slug: 'arcade', sortOrder: 1, active: true },
+  { id: 'cat-puzzle', name: 'Puzzle', slug: 'puzzle', sortOrder: 2, active: true },
+  { id: 'cat-strategy', name: 'Strategy', slug: 'strategy', sortOrder: 3, active: true },
+  { id: 'cat-quiz', name: 'Quiz', slug: 'quiz', sortOrder: 4, active: true },
+];
+
+export const INITIAL_SEED_TASKS = [
+  {
+    id: 'task-daily-play',
+    title: 'Play 1 Arena Game',
+    description: 'Complete any game in the Game Center to earn a daily bonus.',
+    category: 'Daily' as const,
+    instructions: 'Open Games, finish a round, and claim your reward.',
+    rewardPoints: 180,
+    startDate: '2026-01-01',
+    endDate: '2027-12-31',
+    maxClaims: 5000,
+    claimCount: 0,
+    verificationMethod: 'play_count' as const,
+    verificationTarget: '1',
+    active: true,
+  },
+  {
+    id: 'task-verify-code',
+    title: 'Security Cipher Quiz',
+    description: 'Enter verification code JADE2026 to prove active participation.',
+    category: 'Quiz' as const,
+    instructions: 'Enter the verification code JADE2026 below to claim.',
+    rewardPoints: 250,
+    startDate: '2026-01-01',
+    endDate: '2027-12-31',
+    maxClaims: 5000,
+    claimCount: 0,
+    verificationMethod: 'code_quiz' as const,
+    verificationTarget: 'JADE2026',
+    active: true,
+  },
+  {
+    id: 'task-community-tg',
+    title: 'Visit Official Community',
+    description: 'Open our Telegram community link and confirm completion.',
+    category: 'Social' as const,
+    instructions: 'Visit the community link, then return here and claim.',
+    rewardPoints: 300,
+    startDate: '2026-01-01',
+    endDate: '2027-12-31',
+    maxClaims: 5000,
+    claimCount: 0,
+    verificationMethod: 'link_visit' as const,
+    verificationTarget: 'https://t.me/telegram',
+    active: true,
+  },
+];

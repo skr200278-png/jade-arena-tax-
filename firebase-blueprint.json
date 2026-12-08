@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Public/owner player profile and points ledger balance state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "handle": { "type": "string", "maxLength": 40 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "telegramId": { "type": "string", "maxLength": 64 },
+        "level": { "type": "number" },
+        "xp": { "type": "number" },
+        "xpNext": { "type": "number" },
+        "rankTitle": { "type": "string", "maxLength": 64 },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "referralsCount": { "type": "number" },
+        "referralEarnings": { "type": "number" },
+        "gamesPlayed": { "type": "number" },
+        "bestStreak": { "type": "number" },
+        "balance": { "type": "number" },
+        "lastDailyClaimDate": { "type": "string", "maxLength": 20 },
+        "lastLedgerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "suspiciousFlag": { "type": "boolean" },
+        "suspiciousReason": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["uid", "name", "handle", "referralCode", "balance", "status", "suspiciousFlag"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII sub-document storing player email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["uid", "email"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized dashboard administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "telegramId": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["super_admin", "moderator"] },
+        "addedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "email", "role", "addedBy"]
+    },
+    "GameCategory": {
+      "title": "GameCategory",
+      "description": "Admin-managed game category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 48 },
+        "slug": { "type": "string", "maxLength": 48 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "active"]
+    },
+    "Game": {
+      "title": "Game",
+      "description": "Dynamic game registry entry managed from the Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "maxLength": 48 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "sourceType": { "type": "string", "enum": ["template", "html5_url", "sandbox_bundle"] },
+        "templateType": { "type": "string", "maxLength": 40 },
+        "gameUrl": { "type": "string", "maxLength": 500 },
+        "sandboxHtml": { "type": "string", "maxLength": 35000 },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "rewardPoints": { "type": "number" },
+        "minScore": { "type": "number" },
+        "maxRewardLimit": { "type": "number" },
+        "dailyPlayLimit": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 32 },
+        "featured": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "playCount": { "type": "number" },
+        "verifiedRevenue": { "type": "number" }
+      },
+      "required": ["id", "title", "description", "category", "sourceType", "rewardPoints", "minScore", "maxRewardLimit", "dailyPlayLimit", "featured", "enabled"]
+    },
+    "GameSession": {
+      "title": "GameSession",
+      "description": "Play session record ensuring valid score submission.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["started", "completed"] }
+      },
+      "required": ["id", "userId", "gameId", "status"]
+    },
+    "GameScore": {
+      "title": "GameScore",
+      "description": "Completed game score & reward audit record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 128 },
+        "gameTitle": { "type": "string", "maxLength": 80 },
+        "score": { "type": "number" },
+        "pointsAwarded": { "type": "number" }
+      },
+      "required": ["id", "sessionId", "userId", "gameId", "gameTitle", "score", "pointsAwarded"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Admin-configured quest or sponsored task.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["Daily", "Weekly", "Social", "Quiz", "Special", "Sponsored"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "rewardPoints": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "maxClaims": { "type": "number" },
+        "claimCount": { "type": "number" },
+        "verificationMethod": { "type": "string", "enum": ["instant", "link_visit", "code_quiz", "play_count"] },
+        "verificationTarget": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "title", "description", "category", "rewardPoints", "maxClaims", "claimCount", "verificationMethod", "active"]
+    },
+    "TaskClaim": {
+      "title": "TaskClaim",
+      "description": "Deterministic claim document preventing duplicate task completions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 100 },
+        "rewardPoints": { "type": "number" },
+        "verificationProof": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["claimed"] }
+      },
+      "required": ["id", "taskId", "userId", "taskTitle", "rewardPoints", "status"]
+    },
+    "PointLedger": {
+      "title": "PointLedger",
+      "description": "Immutable points ledger entry backing user balance mutations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userHandle": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["game", "task", "daily", "referral", "withdrawal", "admin_credit", "admin_debit"] },
+        "amount": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "referenceId": { "type": "string", "maxLength": 260 },
+        "actorId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "userId", "userHandle", "type", "amount", "balanceAfter", "title", "actorId"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Verified referral link between referrer and invited user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerCode": { "type": "string", "maxLength": 32 },
+        "referredUid": { "type": "string", "maxLength": 128 },
+        "referredHandle": { "type": "string", "maxLength": 40 },
+        "bonusPoints": { "type": "number" },
+        "status": { "type": "string", "enum": ["qualified", "credited", "flagged"] },
+        "suspiciousReason": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["id", "referrerUid", "referrerCode", "referredUid", "bonusPoints", "status"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Auditable player payout request with verified payment reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userHandle": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "enum": ["TON", "USDT", "TG Stars"] },
+        "amountPoints": { "type": "number" },
+        "feePoints": { "type": "number" },
+        "netAmountPoints": { "type": "number" },
+        "netUsdValue": { "type": "number" },
+        "destination": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "approved", "paid", "rejected"] },
+        "paymentReference": { "type": "string", "maxLength": 160 },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "userId", "userHandle", "method", "amountPoints", "feePoints", "netAmountPoints", "netUsdValue", "destination", "status"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Ad provider placement configuration & verified revenue metrics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 80 },
+        "placementName": { "type": "string", "maxLength": 80 },
+        "placementType": { "type": "string", "enum": ["rewarded_video", "interstitial", "banner"] },
+        "rewardPerView": { "type": "number" },
+        "dailyUserLimit": { "type": "number" },
+        "sdkOrSlotId": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "verifiedImpressions": { "type": "number" },
+        "verifiedRevenueUsd": { "type": "number" }
+      },
+      "required": ["id", "providerName", "placementName", "placementType", "rewardPerView", "dailyUserLimit", "active", "verifiedImpressions", "verifiedRevenueUsd"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global platform announcement displayed in player header & home.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "body": { "type": "string", "maxLength": 400 },
+        "priority": { "type": "string", "enum": ["normal", "important"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "title", "body", "priority", "active", "createdBy"]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Immutable audit trail of admin dashboard actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 320 }
+      },
+      "required": ["id", "adminUid", "adminEmail", "action", "targetCollection", "targetId", "summary"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "maxLength": 60 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 300 },
+        "dailyCheckinBase": { "type": "number" },
+        "dailyCheckinStep": { "type": "number" },
+        "referralBonusPoints": { "type": "number" },
+        "minAccountAgeMinutes": { "type": "number" },
+        "conversionRatePtsPerUsd": { "type": "number" },
+        "minWithdrawalPts": { "type": "number" },
+        "withdrawalFeePct": { "type": "number" },
+        "adminTelegramIds": { "type": "array" },
+        "taskCategories": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["appName", "maintenanceMode", "maintenanceMessage", "dailyCheckinBase", "referralBonusPoints", "conversionRatePtsPerUsd", "minWithdrawalPts", "withdrawalFeePct"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Player profiles & balances" },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "Isolated user PII" },
+    "/admins/{adminUid}": { "schema": { "$ref": "#/entities/Admin" }, "description": "Admin RBAC registry" },
+    "/game_categories/{categoryId}": { "schema": { "$ref": "#/entities/GameCategory" }, "description": "Admin-managed game categories" },
+    "/games/{gameId}": { "schema": { "$ref": "#/entities/Game" }, "description": "Dynamic game catalog" },
+    "/game_sessions/{sessionId}": { "schema": { "$ref": "#/entities/GameSession" }, "description": "Play sessions" },
+    "/game_scores/{scoreId}": { "schema": { "$ref": "#/entities/GameScore" }, "description": "Completed game scores" },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "Admin-managed quests and tasks" },
+    "/task_claims/{claimId}": { "schema": { "$ref": "#/entities/TaskClaim" }, "description": "Deterministic task claim records" },
+    "/point_ledger/{ledgerId}": { "schema": { "$ref": "#/entities/PointLedger" }, "description": "Auditable points ledger" },
+    "/referrals/{referralId}": { "schema": { "$ref": "#/entities/Referral" }, "description": "Referral attribution records" },
+    "/withdrawal_requests/{requestId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Payout requests" },
+    "/advertisements/{adId}": { "schema": { "$ref": "#/entities/Advertisement" }, "description": "Ad placements & verified metrics" },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Platform announcements" },
+    "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit trail" },
+    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global platform configuration" }
+  }
+}

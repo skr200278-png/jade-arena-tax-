@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+serviceAccount*.json
+*service-account*.json
+*.pem
+*.key
+.vscode/
+.idea/

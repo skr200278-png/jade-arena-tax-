@@ -1,0 +1,698 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type { User as FirebaseUser } from 'firebase/auth';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { DEFAULT_AVATAR_URL, DEFAULT_SYSTEM_SETTINGS } from '../data/defaultTemplates';
+import type {
+  AdvertisementItem,
+  AnnouncementItem,
+  GameCategoryItem,
+  GameItem,
+  PointLedgerItem,
+  ReferralItem,
+  SystemSettings,
+  TaskClaimItem,
+  TaskItem,
+  UserProfile,
+  WithdrawalMethod,
+  WithdrawalRequestItem,
+} from '../types';
+
+export function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) cleaned[k] = v;
+  }
+  return cleaned as T;
+}
+
+export function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
+export function todayDateString(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function ensureUserProfile(
+  firebaseUser: FirebaseUser,
+  referrerUidParam?: string,
+  referrerCodeParam?: string
+): Promise<UserProfile> {
+  const uid = firebaseUser.uid;
+  const userRef = doc(db, 'users', uid);
+
+  try {
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+
+    const displayName = (firebaseUser.displayName || 'Player').slice(0, 80);
+    const emailPrefix = (firebaseUser.email || 'player').split('@')[0];
+    const handle = `@${emailPrefix.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 24)}`;
+    const referralCode = `JADE-${uid.slice(0, 5).toUpperCase()}`;
+
+    const newUser: UserProfile = {
+      uid,
+      name: displayName,
+      handle,
+      avatar: firebaseUser.photoURL || DEFAULT_AVATAR_URL,
+      telegramId: '',
+      level: 1,
+      xp: 0,
+      xpNext: 500,
+      rankTitle: 'Bronze Challenger',
+      referralCode,
+      referralsCount: 0,
+      referralEarnings: 0,
+      gamesPlayed: 0,
+      bestStreak: 0,
+      balance: 100,
+      status: 'active',
+      suspiciousFlag: false,
+    };
+
+    const batch = writeBatch(db);
+    batch.set(userRef, {
+      ...stripUndefined(newUser as unknown as Record<string, unknown>),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'private', 'info'), {
+      uid,
+      email: firebaseUser.email || '',
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    // Anti-self-referral & dynamic bonus lookup when invited via link (?ref=uid&code=JADE-...)
+    if (
+      referrerUidParam &&
+      referrerUidParam.trim().length > 2 &&
+      referrerUidParam.trim() !== uid
+    ) {
+      try {
+        let configuredBonus = DEFAULT_SYSTEM_SETTINGS.referralBonusPoints;
+        try {
+          const settingsSnap = await getDoc(doc(db, 'system_settings', 'global'));
+          if (settingsSnap.exists()) {
+            const val = Number((settingsSnap.data() as Partial<SystemSettings>).referralBonusPoints);
+            if (Number.isFinite(val) && val >= 0) {
+              configuredBonus = Math.min(1000, Math.round(val));
+            }
+          }
+        } catch {
+          // Use default referral bonus if settings doc is not initialized yet
+        }
+
+        await setDoc(doc(db, 'referrals', uid), {
+          id: uid,
+          referrerUid: referrerUidParam.trim(),
+          referrerCode: (referrerCodeParam || 'INVITE').slice(0, 32),
+          referredUid: uid,
+          referredHandle: handle,
+          bonusPoints: configuredBonus,
+          status: 'qualified',
+          createdAt: serverTimestamp(),
+        });
+      } catch (refErr) {
+        console.warn('Skipped invalid or duplicate referral attribution:', refErr);
+      }
+    }
+
+    const created = await getDoc(userRef);
+    return created.data() as UserProfile;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => onData(snap.exists() ? (snap.data() as UserProfile) : null),
+    (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+  );
+}
+
+export async function updateSafeUserProfile(
+  uid: string,
+  patch: { name?: string; handle?: string; telegramId?: string }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      ...stripUndefined(patch),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export function subscribeEnabledGames(onData: (games: GameItem[]) => void): Unsubscribe {
+  const q = query(collection(db, 'games'), where('enabled', '==', true), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as GameItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'games')
+  );
+}
+
+export function subscribeActiveCategories(
+  onData: (cats: GameCategoryItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'game_categories'), where('active', '==', true), limit(20));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as GameCategoryItem)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'game_categories')
+  );
+}
+
+export function subscribeActiveTasks(onData: (tasks: TaskItem[]) => void): Unsubscribe {
+  const q = query(collection(db, 'tasks'), where('active', '==', true), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as TaskItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'tasks')
+  );
+}
+
+export function subscribeUserTaskClaims(
+  uid: string,
+  onData: (claims: TaskClaimItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'task_claims'), where('userId', '==', uid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as TaskClaimItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'task_claims')
+  );
+}
+
+export function subscribeUserLedger(
+  uid: string,
+  onData: (entries: PointLedgerItem[]) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'point_ledger'),
+    where('userId', '==', uid),
+    orderBy('createdAt', 'desc'),
+    limit(40)
+  );
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as PointLedgerItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'point_ledger')
+  );
+}
+
+export function subscribeUserWithdrawals(
+  uid: string,
+  onData: (items: WithdrawalRequestItem[]) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'withdrawal_requests'),
+    where('userId', '==', uid),
+    orderBy('createdAt', 'desc'),
+    limit(25)
+  );
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as WithdrawalRequestItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'withdrawal_requests')
+  );
+}
+
+export function subscribeUserReferrals(
+  uid: string,
+  onData: (items: ReferralItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'referrals'), where('referrerUid', '==', uid), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as ReferralItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'referrals')
+  );
+}
+
+export function subscribeSystemSettings(
+  onData: (settings: SystemSettings) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'system_settings', 'global'),
+    (snap) => {
+      if (snap.exists()) {
+        onData({ ...DEFAULT_SYSTEM_SETTINGS, ...(snap.data() as Partial<SystemSettings>) });
+      } else {
+        onData(DEFAULT_SYSTEM_SETTINGS);
+      }
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, 'system_settings/global')
+  );
+}
+
+export function subscribeActiveAnnouncements(
+  onData: (items: AnnouncementItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'announcements'), where('active', '==', true), limit(10));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as AnnouncementItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
+  );
+}
+
+export function subscribeActiveAds(
+  onData: (items: AdvertisementItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'advertisements'), where('active', '==', true), limit(10));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as AdvertisementItem)),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'advertisements')
+  );
+}
+
+export async function checkDailyPlayLimit(
+  uid: string,
+  game: GameItem
+): Promise<{ allowed: boolean; playedToday: number }> {
+  try {
+    const q = query(
+      collection(db, 'game_scores'),
+      where('userId', '==', uid),
+      where('gameId', '==', game.id),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const todayPrefix = todayDateString();
+    const playedToday = snap.docs.filter((d) => {
+      const ts = d.data().createdAt as { toDate?: () => Date } | undefined;
+      if (!ts?.toDate) return false;
+      return ts.toDate().toISOString().slice(0, 10) === todayPrefix;
+    }).length;
+    return { allowed: playedToday < game.dailyPlayLimit, playedToday };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'game_scores');
+  }
+}
+
+export async function startGameSession(uid: string, gameId: string): Promise<string> {
+  const sessionId = makeId('sess');
+  try {
+    await setDoc(doc(db, 'game_sessions', sessionId), {
+      id: sessionId,
+      userId: uid,
+      gameId,
+      status: 'started',
+      startedAt: serverTimestamp(),
+    });
+    return sessionId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `game_sessions/${sessionId}`);
+  }
+}
+
+export async function completeGameAndAward(params: {
+  user: UserProfile;
+  game: GameItem;
+  sessionId: string;
+  rawScore: number;
+  pointsCandidate: number;
+}): Promise<number> {
+  const { user, game, sessionId, rawScore, pointsCandidate } = params;
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+
+  const meetsMinimum = rawScore >= game.minScore;
+  const boundedReward = meetsMinimum
+    ? Math.max(0, Math.min(game.maxRewardLimit, Math.min(1000, Math.round(pointsCandidate))))
+    : 0;
+
+  const scoreId = makeId('score');
+  const ledgerId = makeId('led');
+  const newBalance = user.balance + boundedReward;
+  const xpGain = boundedReward > 0 ? Math.max(15, Math.min(500, Math.round(boundedReward / 2))) : 15;
+  const newXp = user.xp + xpGain;
+  const nextLevel = 1 + Math.floor(newXp / 500);
+  const rankTitle =
+    nextLevel >= 15
+      ? 'Jade Sovereign'
+      : nextLevel >= 8
+        ? 'Emerald Captain'
+        : nextLevel >= 4
+          ? 'Gold Striker'
+          : 'Bronze Challenger';
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'game_sessions', sessionId), {
+      status: 'completed',
+      completedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'game_scores', scoreId), {
+      id: scoreId,
+      sessionId,
+      userId: user.uid,
+      gameId: game.id,
+      gameTitle: game.title.slice(0, 80),
+      score: Math.max(0, Math.round(rawScore)),
+      pointsAwarded: boundedReward,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'games', game.id), {
+      playCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    if (boundedReward > 0) {
+      batch.set(doc(db, 'point_ledger', ledgerId), {
+        id: ledgerId,
+        userId: user.uid,
+        userHandle: user.handle,
+        type: 'game',
+        amount: boundedReward,
+        balanceAfter: newBalance,
+        title: `${game.title.slice(0, 80)} Reward`,
+        subtitle: `Score ${Math.round(rawScore)} · ${game.category}`,
+        referenceId: scoreId,
+        actorId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', user.uid), {
+        balance: newBalance,
+        xp: newXp,
+        level: nextLevel,
+        rankTitle,
+        gamesPlayed: user.gamesPlayed + 1,
+        lastLedgerId: ledgerId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(doc(db, 'users', user.uid), {
+        xp: newXp,
+        level: nextLevel,
+        rankTitle,
+        gamesPlayed: user.gamesPlayed + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return boundedReward;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'completeGameAndAward');
+  }
+}
+
+export async function claimDailyCheckin(
+  user: UserProfile,
+  settings: SystemSettings
+): Promise<number> {
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+  const today = todayDateString();
+  if (user.lastDailyClaimDate === today) {
+    throw new Error('Daily reward already claimed today.');
+  }
+
+  const nextStreak = (user.bestStreak % 7) + 1;
+  const step = settings.dailyCheckinStep ?? 25;
+  const reward = Math.min(1000, settings.dailyCheckinBase + (nextStreak - 1) * step);
+  const ledgerId = makeId('led');
+  const newBalance = user.balance + reward;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'daily',
+      amount: reward,
+      balanceAfter: newBalance,
+      title: `Day ${nextStreak} Check-In Bonus`,
+      subtitle: 'Daily streak reward',
+      referenceId: today,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      bestStreak: user.bestStreak + 1,
+      xp: user.xp + 50,
+      lastDailyClaimDate: today,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return reward;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'claimDailyCheckin');
+  }
+}
+
+export async function claimTaskReward(
+  user: UserProfile,
+  task: TaskItem,
+  verificationProof: string
+): Promise<number> {
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+  if (!task.active) throw new Error('This task is no longer active.');
+  if (task.claimCount >= task.maxClaims) {
+    throw new Error('Maximum claim limit reached for this task.');
+  }
+  const today = todayDateString();
+  if (task.startDate && today < task.startDate) {
+    throw new Error('This task has not started yet.');
+  }
+  if (task.endDate && today > task.endDate) {
+    throw new Error('This task has expired.');
+  }
+  if (task.verificationMethod === 'code_quiz' && task.verificationTarget) {
+    if (
+      verificationProof.trim().toLowerCase() !==
+      task.verificationTarget.trim().toLowerCase()
+    ) {
+      throw new Error('Verification code does not match.');
+    }
+  }
+  if (task.verificationMethod === 'play_count') {
+    const requiredPlays = Number(task.verificationTarget || '1');
+    if (user.gamesPlayed < requiredPlays) {
+      throw new Error(`Play at least ${requiredPlays} game(s) to claim this task.`);
+    }
+  }
+
+  const claimId = `${task.id}_${user.uid}`;
+  const ledgerId = makeId('led');
+  const award = Math.min(1000, task.rewardPoints);
+  const newBalance = user.balance + award;
+
+  try {
+    const existingClaim = await getDoc(doc(db, 'task_claims', claimId));
+    if (existingClaim.exists()) {
+      throw new Error('You have already claimed this task.');
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'task_claims', claimId), {
+      id: claimId,
+      taskId: task.id,
+      userId: user.uid,
+      taskTitle: task.title.slice(0, 100),
+      rewardPoints: award,
+      verificationProof: verificationProof.slice(0, 240),
+      status: 'claimed',
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'tasks', task.id), {
+      claimCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'task',
+      amount: award,
+      balanceAfter: newBalance,
+      title: task.title.slice(0, 120),
+      subtitle: `${task.category} quest claimed`,
+      referenceId: claimId,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      xp: user.xp + 75,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return award;
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('permission')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `task_claims/${claimId}`);
+  }
+}
+
+export async function claimReferralBonus(
+  user: UserProfile,
+  referral: ReferralItem,
+  settings?: SystemSettings
+): Promise<number> {
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+  if (referral.status !== 'qualified' || referral.referrerUid !== user.uid) {
+    throw new Error('Referral is not eligible for payout.');
+  }
+  const minAgeMins = settings?.minAccountAgeMinutes ?? 0;
+  if (minAgeMins > 0) {
+    const createdAtTs = referral.createdAt as { toDate?: () => Date } | undefined;
+    if (createdAtTs?.toDate) {
+      const elapsedMins = (Date.now() - createdAtTs.toDate().getTime()) / 60000;
+      if (elapsedMins < minAgeMins) {
+        const remaining = Math.ceil(minAgeMins - elapsedMins);
+        throw new Error(
+          `Referral unlocks in ${remaining} minute(s) after account verification.`
+        );
+      }
+    }
+  }
+
+  const award = Math.min(1000, referral.bonusPoints);
+  const ledgerId = makeId('led');
+  const newBalance = user.balance + award;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'referrals', referral.id), { status: 'credited' });
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'referral',
+      amount: award,
+      balanceAfter: newBalance,
+      title: `Referral Bonus · ${referral.referredHandle || 'Friend'}`,
+      subtitle: `Code ${referral.referrerCode}`,
+      referenceId: referral.id,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      referralsCount: user.referralsCount + 1,
+      referralEarnings: user.referralEarnings + award,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return award;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `referrals/${referral.id}`);
+  }
+}
+
+export async function submitWithdrawalRequest(params: {
+  user: UserProfile;
+  method: WithdrawalMethod;
+  amountPoints: number;
+  destination: string;
+  settings: SystemSettings;
+}): Promise<string> {
+  const { user, method, amountPoints, destination, settings } = params;
+  if (user.status === 'suspended') {
+    throw new Error('Suspended accounts cannot submit withdrawals.');
+  }
+  if (amountPoints < settings.minWithdrawalPts) {
+    throw new Error(
+      `Minimum withdrawal is ${settings.minWithdrawalPts.toLocaleString()} PTS.`
+    );
+  }
+  if (amountPoints > user.balance) {
+    throw new Error('Insufficient balance.');
+  }
+
+  const feePoints = Math.round((amountPoints * settings.withdrawalFeePct) / 100);
+  const netAmountPoints = Math.max(0, amountPoints - feePoints);
+  const netUsdValue = Number(
+    (netAmountPoints / Math.max(1, settings.conversionRatePtsPerUsd)).toFixed(2)
+  );
+  const requestId = makeId('wd');
+  const ledgerId = makeId('led');
+  const newBalance = user.balance - amountPoints;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'withdrawal_requests', requestId), {
+      id: requestId,
+      userId: user.uid,
+      userHandle: user.handle,
+      method,
+      amountPoints,
+      feePoints,
+      netAmountPoints,
+      netUsdValue,
+      destination: destination.trim().slice(0, 160),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'withdrawal',
+      amount: -amountPoints,
+      balanceAfter: newBalance,
+      title: `${method} Withdrawal Hold`,
+      subtitle: `${destination.trim().slice(0, 28)} · Fee ${feePoints} PTS`,
+      referenceId: requestId,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return requestId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `withdrawal_requests/${requestId}`);
+  }
+}

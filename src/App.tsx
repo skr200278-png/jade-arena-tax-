@@ -1,0 +1,693 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User as FirebaseUser } from 'firebase/auth';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { AlertTriangle, Coins, Wrench } from 'lucide-react';
+import { BottomNav } from './components/BottomNav';
+import { ConfettiBurst } from './components/ConfettiBurst';
+import { GameModal } from './components/GameModal';
+import { GamesView } from './components/GamesView';
+import { Header } from './components/Header';
+import { HomeView } from './components/HomeView';
+import { ProfileView } from './components/ProfileView';
+import { TasksView } from './components/TasksView';
+import { WalletView } from './components/WalletView';
+import { AdminDashboard } from './components/admin/AdminDashboard';
+import { DEFAULT_SYSTEM_SETTINGS } from './data/defaultTemplates';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  bindTelegramBackButton,
+  fetchPublicAppConfig,
+  getTelegramWebApp,
+  initTelegramWebApp,
+  parseReferralFromEnvironment,
+  setTelegramClosingConfirmation,
+  triggerTelegramHaptic,
+  verifyTelegramInitDataOnBackend,
+} from './lib/telegram';
+import { bootstrapRegistryIfEmpty, checkAdminAuthorization } from './services/adminService';
+import {
+  checkDailyPlayLimit,
+  claimDailyCheckin,
+  claimReferralBonus,
+  claimTaskReward,
+  completeGameAndAward,
+  ensureUserProfile,
+  startGameSession,
+  submitWithdrawalRequest,
+  subscribeActiveAds,
+  subscribeActiveAnnouncements,
+  subscribeActiveCategories,
+  subscribeActiveTasks,
+  subscribeEnabledGames,
+  subscribeSystemSettings,
+  subscribeUserLedger,
+  subscribeUserProfile,
+  subscribeUserReferrals,
+  subscribeUserTaskClaims,
+  subscribeUserWithdrawals,
+  updateSafeUserProfile,
+} from './services/userService';
+import type {
+  AdvertisementItem,
+  AnnouncementItem,
+  GameCategoryItem,
+  GameItem,
+  PointLedgerItem,
+  ReferralItem,
+  SystemSettings,
+  TabId,
+  TaskClaimItem,
+  TaskItem,
+  TelegramVerifiedSession,
+  UserProfile,
+  WithdrawalMethod,
+  WithdrawalRequestItem,
+} from './types';
+import { playSound } from './utils/sound';
+
+interface RewardToast {
+  id: number;
+  message: string;
+  points?: number;
+}
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdminView, setIsAdminView] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    const validTabs: TabId[] = ['home', 'tasks', 'games', 'wallet', 'profile'];
+    return tabParam && validTabs.includes(tabParam as TabId)
+      ? (tabParam as TabId)
+      : 'home';
+  });
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SYSTEM_SETTINGS);
+  const [games, setGames] = useState<GameItem[]>([]);
+  const [categories, setCategories] = useState<GameCategoryItem[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [taskClaims, setTaskClaims] = useState<TaskClaimItem[]>([]);
+  const [ledger, setLedger] = useState<PointLedgerItem[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequestItem[]>([]);
+  const [referrals, setReferrals] = useState<ReferralItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [activeAds, setActiveAds] = useState<AdvertisementItem[]>([]);
+
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [activeGame, setActiveGame] = useState<GameItem | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [previewGame, setPreviewGame] = useState<GameItem | null>(null);
+
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [confettiKey, setConfettiKey] = useState(0);
+  const [copiedReferral, setCopiedReferral] = useState(false);
+  const [toast, setToast] = useState<RewardToast | null>(null);
+
+  const [telegramSession, setTelegramSession] = useState<TelegramVerifiedSession | null>(null);
+  const [botUsername, setBotUsername] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const bootstrappedRef = useRef(false);
+  const syncedTgRef = useRef<string | null>(null);
+
+  // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
+  useEffect(() => {
+    const cleanupTg = initTelegramWebApp();
+    let cancelled = false;
+
+    void fetchPublicAppConfig().then((cfg) => {
+      if (!cancelled && cfg.botUsername) {
+        setBotUsername(cfg.botUsername);
+      }
+    });
+
+    const tg = getTelegramWebApp();
+    const rawInitData = tg?.initData?.trim();
+    if (rawInitData) {
+      void verifyTelegramInitDataOnBackend(rawInitData).then((res) => {
+        if (cancelled) return;
+        if (res.verified && res.user) {
+          setTelegramSession({
+            status: 'verified',
+            telegramUserId: res.user.id,
+            username: res.user.username,
+            firstName: res.user.first_name,
+            lastName: res.user.last_name,
+            startParam: res.startParam || null,
+            sessionToken: res.sessionToken,
+            expiresAt: res.expiresAt,
+          });
+        } else if (!res.configured) {
+          setTelegramSession({ status: 'unconfigured', error: res.error });
+        } else {
+          setTelegramSession({ status: 'invalid', error: res.error });
+        }
+      });
+    } else {
+      setTelegramSession({ status: 'browser' });
+    }
+
+    return () => {
+      cancelled = true;
+      cleanupTg();
+    };
+  }, []);
+
+  // Android Telegram BackButton & Closing Confirmation during live game rounds
+  useEffect(() => {
+    setTelegramClosingConfirmation(Boolean(activeGame));
+    return () => setTelegramClosingConfirmation(false);
+  }, [activeGame]);
+
+  useEffect(() => {
+    if (previewGame || activeGame) {
+      return bindTelegramBackButton(true, () => {
+        setActiveGame(null);
+        setActiveSessionId(null);
+        setPreviewGame(null);
+      });
+    }
+    if (isAdminView) {
+      return bindTelegramBackButton(true, () => {
+        setIsAdminView(false);
+      });
+    }
+    return bindTelegramBackButton(false, () => {});
+  }, [previewGame, activeGame, isAdminView]);
+
+  const showRewardToast = useCallback((message: string, points?: number) => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), message, points });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 2800);
+  }, []);
+
+  const triggerCelebration = useCallback(
+    (points: number, message: string) => {
+      setConfettiKey((k) => k + 1);
+      playSound('win', soundEnabled);
+      triggerTelegramHaptic('success');
+      showRewardToast(message, points);
+    },
+    [soundEnabled, showRewardToast]
+  );
+
+  // Public Firestore streams (enabled games, active categories, active tasks, settings, announcements, ads)
+  useEffect(() => {
+    const unsubs = [
+      subscribeEnabledGames(setGames),
+      subscribeActiveCategories(setCategories),
+      subscribeActiveTasks(setTasks),
+      subscribeSystemSettings(setSettings),
+      subscribeActiveAnnouncements(setAnnouncements),
+      subscribeActiveAds(setActiveAds),
+    ];
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, []);
+
+  // Auth Readiness Gate
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+
+      if (!user) {
+        setProfile(null);
+        setIsAdmin(false);
+        setIsAdminView(false);
+        setTaskClaims([]);
+        setLedger([]);
+        setWithdrawals([]);
+        setReferrals([]);
+        return;
+      }
+
+      const { refUid, refCode } = parseReferralFromEnvironment(
+        getTelegramWebApp()?.initDataUnsafe?.start_param
+      );
+
+      try {
+        await ensureUserProfile(user, refUid, refCode);
+      } catch (err) {
+        console.error('Profile initialization error:', err);
+      }
+
+      const authorized = await checkAdminAuthorization(user);
+      setIsAdmin(authorized);
+
+      if (authorized && !bootstrappedRef.current) {
+        bootstrappedRef.current = true;
+        try {
+          await bootstrapRegistryIfEmpty(user);
+        } catch (err) {
+          console.error('Bootstrap check failed:', err);
+        }
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Authenticated User Subscriptions
+  const uid = firebaseUser?.uid;
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    const unsubs = [
+      subscribeUserProfile(uid, setProfile),
+      subscribeUserTaskClaims(uid, setTaskClaims),
+      subscribeUserLedger(uid, setLedger),
+      subscribeUserWithdrawals(uid, setWithdrawals),
+      subscribeUserReferrals(uid, setReferrals),
+    ];
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [authReady, uid]);
+
+  // Auto-sync verified Telegram ID from backend HMAC session to user's Firestore profile
+  useEffect(() => {
+    if (!profile || telegramSession?.status !== 'verified' || !telegramSession.telegramUserId) {
+      return;
+    }
+    const verifiedId = String(telegramSession.telegramUserId);
+    const syncKey = `${profile.uid}:${verifiedId}`;
+    if (syncedTgRef.current === syncKey || profile.telegramId === verifiedId) {
+      return;
+    }
+    syncedTgRef.current = syncKey;
+    void updateSafeUserProfile(profile.uid, {
+      telegramId: verifiedId,
+    }).catch((err) => {
+      console.error('Telegram ID sync failed:', err);
+    });
+  }, [profile, telegramSession]);
+
+  const handleSignIn = useCallback(async () => {
+    try {
+      playSound('tap', soundEnabled);
+      triggerTelegramHaptic('tap');
+      await signInWithPopup(auth, googleProvider);
+      showRewardToast('Signed in successfully');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Sign-in cancelled.';
+      showRewardToast(message);
+    }
+  }, [soundEnabled, showRewardToast]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setIsAdminView(false);
+      setActiveTab('home');
+      showRewardToast('Signed out');
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to sign out');
+    }
+  }, [showRewardToast]);
+
+  const handleSelectTab = (tab: TabId) => {
+    playSound('tap', soundEnabled);
+    triggerTelegramHaptic('tap');
+    setShowNotifications(false);
+    setActiveTab(tab);
+  };
+
+  const handleClaimDaily = async () => {
+    if (!profile) {
+      await handleSignIn();
+      return;
+    }
+    if (settings.maintenanceMode && !isAdmin) {
+      showRewardToast(settings.maintenanceMessage);
+      return;
+    }
+    try {
+      const reward = await claimDailyCheckin(profile, settings);
+      triggerCelebration(reward, 'Daily Check-In Claimed');
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Daily reward unavailable');
+    }
+  };
+
+  const handlePlayGame = async (game: GameItem) => {
+    playSound('tap', soundEnabled);
+    if (!profile) {
+      await handleSignIn();
+      return;
+    }
+    if (profile.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return;
+    }
+    if (settings.maintenanceMode && !isAdmin) {
+      showRewardToast(settings.maintenanceMessage);
+      return;
+    }
+    try {
+      const { allowed, playedToday } = await checkDailyPlayLimit(profile.uid, game);
+      if (!allowed) {
+        showRewardToast(
+          `Daily limit reached (${playedToday}/${game.dailyPlayLimit}) for ${game.title}`
+        );
+        return;
+      }
+      const sessionId = await startGameSession(profile.uid, game.id);
+      setActiveSessionId(sessionId);
+      setActiveGame(game);
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to start game');
+    }
+  };
+
+  const handleClaimGameReward = async (
+    game: GameItem,
+    rawScore: number,
+    pointsCandidate: number
+  ) => {
+    if (!profile || !activeSessionId) {
+      setActiveGame(null);
+      setPreviewGame(null);
+      return;
+    }
+    try {
+      const awarded = await completeGameAndAward({
+        user: profile,
+        game,
+        sessionId: activeSessionId,
+        rawScore,
+        pointsCandidate,
+      });
+      setActiveGame(null);
+      setActiveSessionId(null);
+      if (awarded > 0) {
+        triggerCelebration(awarded, `${game.title} Reward Added`);
+      } else {
+        showRewardToast(`${game.title} round completed`);
+      }
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to save score');
+    }
+  };
+
+  const handleClaimTask = async (task: TaskItem, proof: string) => {
+    if (!profile) {
+      await handleSignIn();
+      return;
+    }
+    if (settings.maintenanceMode && !isAdmin) {
+      showRewardToast(settings.maintenanceMessage);
+      return;
+    }
+    const award = await claimTaskReward(profile, task, proof);
+    triggerCelebration(award, `${task.title} Claimed`);
+  };
+
+  const handleCopyReferral = () => {
+    if (!profile) {
+      void handleSignIn();
+      return;
+    }
+    const origin = window.location.origin;
+    const link = botUsername
+      ? `https://t.me/${botUsername}?startapp=${encodeURIComponent(`ref_${profile.uid}__${profile.referralCode}`)}`
+      : `${origin}/?ref=${encodeURIComponent(profile.uid)}&code=${encodeURIComponent(profile.referralCode)}`;
+
+    const fallbackCopy = () => {
+      const textarea = document.createElement('textarea');
+      textarea.value = link;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    };
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(link).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+    playSound('coin', soundEnabled);
+    triggerTelegramHaptic('tap');
+    setCopiedReferral(true);
+    showRewardToast('Referral invite link copied');
+    window.setTimeout(() => setCopiedReferral(false), 2200);
+  };
+
+  const handleClaimReferral = async (referral: ReferralItem) => {
+    if (!profile) return;
+    try {
+      const award = await claimReferralBonus(profile, referral, settings);
+      triggerCelebration(award, 'Referral Bonus Claimed');
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to claim referral');
+    }
+  };
+
+  const handleSaveProfile = async (patch: {
+    name?: string;
+    handle?: string;
+    telegramId?: string;
+  }) => {
+    if (!profile) return;
+    await updateSafeUserProfile(profile.uid, patch);
+    showRewardToast('Player identity saved');
+  };
+
+  const handleWithdraw = async (
+    method: WithdrawalMethod,
+    amount: number,
+    destination: string
+  ) => {
+    if (!profile) {
+      await handleSignIn();
+      return;
+    }
+    if (settings.maintenanceMode && !isAdmin) {
+      throw new Error(settings.maintenanceMessage);
+    }
+    await submitWithdrawalRequest({
+      user: profile,
+      method,
+      amountPoints: amount,
+      destination,
+      settings,
+    });
+    playSound('coin', soundEnabled);
+    showRewardToast(`Withdrawal request of ${amount.toLocaleString()} PTS submitted`);
+  };
+
+  const claimedTaskIds = useMemo(
+    () => new Set(taskClaims.map((c) => c.taskId)),
+    [taskClaims]
+  );
+
+  const claimableCount = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return tasks.filter(
+      (t) =>
+        !claimedTaskIds.has(t.id) &&
+        t.claimCount < t.maxClaims &&
+        (!t.startDate || today >= t.startDate) &&
+        (!t.endDate || today <= t.endDate)
+    ).length;
+  }, [tasks, claimedTaskIds]);
+
+  return (
+    <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#060B16] text-slate-100">
+        <div className="relative mx-auto flex min-h-[var(--tg-viewport-stable-height,100dvh)] w-full max-w-lg flex-col bg-gradient-to-b from-[#081020] via-[#070D19] to-[#060B16] sm:border-x sm:border-white/[0.06] sm:shadow-2xl">
+          <Header
+            profile={profile}
+            settings={settings}
+            announcements={announcements}
+            showNotifications={showNotifications}
+            isAdmin={isAdmin}
+            isAdminView={isAdminView}
+            onToggleNotifications={() => {
+              playSound('tap', soundEnabled);
+              setShowNotifications((s) => !s);
+            }}
+            onToggleAdminView={() => {
+              playSound('tap', soundEnabled);
+              setShowNotifications(false);
+              setIsAdminView((v) => !v);
+            }}
+            onSelectTab={handleSelectTab}
+            onSignIn={() => void handleSignIn()}
+          />
+
+          {/* Suspended / Maintenance Banners */}
+          {profile?.status === 'suspended' && (
+            <div className="mx-4 mt-1 flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>
+                Account suspended{profile.suspiciousReason ? `: ${profile.suspiciousReason}` : '.'}
+              </span>
+            </div>
+          )}
+
+          {settings.maintenanceMode && !isAdminView && (
+            <div className="mx-4 mt-1 flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+              <Wrench className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>{settings.maintenanceMessage}</span>
+            </div>
+          )}
+
+          {/* Floating Reward Toast */}
+          <AnimatePresence>
+            {toast && (
+              <motion.div
+                key={toast.id}
+                initial={{ opacity: 0, y: -14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="pointer-events-none fixed left-4 right-4 top-16 z-50 mx-auto max-w-md"
+              >
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-[#0C1D32]/95 px-4 py-2.5 shadow-xl backdrop-blur-md">
+                  <span className="text-xs font-semibold text-white">{toast.message}</span>
+                  {toast.points !== undefined && (
+                    <span className="flex shrink-0 items-center gap-1 font-mono text-xs font-bold text-amber-400 tabular-nums">
+                      <Coins className="h-3.5 w-3.5" />+{toast.points}
+                    </span>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Main Screen Viewport */}
+          <main
+            className={`flex-1 pt-1 ${
+              isAdminView
+                ? 'pb-6'
+                : 'pb-[calc(5rem+var(--tg-safe-bottom,env(safe-area-inset-bottom,0px)))]'
+            }`}
+          >
+            {isAdminView && isAdmin && firebaseUser ? (
+              <AdminDashboard
+                adminUser={firebaseUser}
+                settings={settings}
+                onPreviewGame={(game) => setPreviewGame(game)}
+                onToast={(msg) => showRewardToast(msg)}
+              />
+            ) : (
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  {activeTab === 'home' && (
+                    <HomeView
+                      profile={profile}
+                      settings={settings}
+                      games={games}
+                      tasks={tasks}
+                      claimedTaskIds={claimedTaskIds}
+                      announcements={announcements}
+                      activeAds={activeAds}
+                      copiedReferral={copiedReferral}
+                      onClaimDaily={() => void handleClaimDaily()}
+                      onPlayGame={(g) => void handlePlayGame(g)}
+                      onSelectTab={handleSelectTab}
+                      onCopyReferral={handleCopyReferral}
+                      onSignIn={() => void handleSignIn()}
+                      onToast={(msg) => showRewardToast(msg)}
+                    />
+                  )}
+
+                  {activeTab === 'tasks' && (
+                    <TasksView
+                      profile={profile}
+                      tasks={tasks}
+                      claimedTaskIds={claimedTaskIds}
+                      onClaimTask={handleClaimTask}
+                      onSignIn={() => void handleSignIn()}
+                    />
+                  )}
+
+                  {activeTab === 'games' && (
+                    <GamesView
+                      games={games}
+                      categories={categories}
+                      onPlayGame={(g) => void handlePlayGame(g)}
+                    />
+                  )}
+
+                  {activeTab === 'wallet' && (
+                    <WalletView
+                      profile={profile}
+                      settings={settings}
+                      ledger={ledger}
+                      withdrawals={withdrawals}
+                      onWithdraw={handleWithdraw}
+                      onSignIn={() => void handleSignIn()}
+                    />
+                  )}
+
+                  {activeTab === 'profile' && (
+                    <ProfileView
+                      profile={profile}
+                      settings={settings}
+                      referrals={referrals}
+                      telegramSession={telegramSession}
+                      soundEnabled={soundEnabled}
+                      reducedMotion={reducedMotion}
+                      copiedReferral={copiedReferral}
+                      onToggleSound={() => setSoundEnabled((s) => !s)}
+                      onToggleReducedMotion={() => setReducedMotion((r) => !r)}
+                      onCopyReferral={handleCopyReferral}
+                      onSaveProfile={handleSaveProfile}
+                      onClaimReferral={handleClaimReferral}
+                      onSignIn={() => void handleSignIn()}
+                      onSignOut={() => void handleSignOut()}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            )}
+          </main>
+
+          {!isAdminView && (
+            <BottomNav
+              activeTab={activeTab}
+              claimableCount={claimableCount}
+              onSelectTab={handleSelectTab}
+            />
+          )}
+        </div>
+
+        <GameModal
+          game={previewGame || activeGame}
+          soundEnabled={soundEnabled}
+          previewMode={Boolean(previewGame)}
+          onClose={() => {
+            setActiveGame(null);
+            setActiveSessionId(null);
+            setPreviewGame(null);
+          }}
+          onClaimReward={handleClaimGameReward}
+        />
+
+        <ConfettiBurst triggerKey={confettiKey} reducedMotion={reducedMotion} />
+      </div>
+    </MotionConfig>
+  );
+}

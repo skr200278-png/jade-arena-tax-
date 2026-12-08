@@ -1,0 +1,291 @@
+export interface TelegramWebAppUser {
+  id: number;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  language_code?: string;
+  photo_url?: string;
+  is_premium?: boolean;
+}
+
+interface TelegramSafeArea {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
+
+interface TelegramWebAppInstance {
+  initData?: string;
+  initDataUnsafe?: {
+    user?: TelegramWebAppUser;
+    start_param?: string;
+    auth_date?: number;
+  };
+  platform?: string;
+  version?: string;
+  isExpanded?: boolean;
+  viewportHeight?: number;
+  viewportStableHeight?: number;
+  safeAreaInset?: TelegramSafeArea;
+  contentSafeAreaInset?: TelegramSafeArea;
+  BackButton?: {
+    isVisible: boolean;
+    show: () => void;
+    hide: () => void;
+    onClick: (cb: () => void) => void;
+    offClick: (cb: () => void) => void;
+  };
+  HapticFeedback?: {
+    impactOccurred: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
+    notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
+    selectionChanged: () => void;
+  };
+  ready?: () => void;
+  expand?: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  enableClosingConfirmation?: () => void;
+  disableClosingConfirmation?: () => void;
+  openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
+  openTelegramLink?: (url: string) => void;
+  onEvent?: (eventType: string, cb: () => void) => void;
+  offEvent?: (eventType: string, cb: () => void) => void;
+}
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: TelegramWebAppInstance;
+    };
+  }
+}
+
+export interface TelegramAuthVerificationResult {
+  verified: boolean;
+  configured: boolean;
+  user?: TelegramWebAppUser;
+  authDate?: number;
+  startParam?: string | null;
+  sessionToken?: string;
+  expiresAt?: number;
+  error?: string;
+}
+
+export interface PublicAppConfig {
+  botUsername: string | null;
+  telegramAuthConfigured: boolean;
+  firebaseProjectId: string | null;
+}
+
+export function getTelegramWebApp(): TelegramWebAppInstance | null {
+  if (typeof window === 'undefined') return null;
+  return window.Telegram?.WebApp || null;
+}
+
+export function isTelegramEnvironment(): boolean {
+  const tg = getTelegramWebApp();
+  return Boolean(tg && (tg.initData || tg.platform && tg.platform !== 'unknown'));
+}
+
+export function syncTelegramViewportVars(): void {
+  const tg = getTelegramWebApp();
+  const root = document.documentElement;
+  if (!tg || !root) return;
+
+  if (typeof tg.viewportHeight === 'number' && tg.viewportHeight > 0) {
+    root.style.setProperty('--tg-viewport-height', `${tg.viewportHeight}px`);
+  }
+  if (typeof tg.viewportStableHeight === 'number' && tg.viewportStableHeight > 0) {
+    root.style.setProperty('--tg-viewport-stable-height', `${tg.viewportStableHeight}px`);
+  }
+
+  const topInset =
+    (tg.safeAreaInset?.top || 0) + (tg.contentSafeAreaInset?.top || 0);
+  const bottomInset =
+    (tg.safeAreaInset?.bottom || 0) + (tg.contentSafeAreaInset?.bottom || 0);
+
+  if (topInset > 0) {
+    root.style.setProperty('--tg-safe-top', `${topInset}px`);
+  }
+  if (bottomInset > 0) {
+    root.style.setProperty('--tg-safe-bottom', `${bottomInset}px`);
+  }
+}
+
+export function initTelegramWebApp(): () => void {
+  const tg = getTelegramWebApp();
+  if (!tg) return () => {};
+
+  try {
+    tg.ready?.();
+    tg.expand?.();
+    tg.setHeaderColor?.('#081020');
+    tg.setBackgroundColor?.('#060B16');
+  } catch {
+    // Older Telegram Android WebView versions may ignore optional color calls
+  }
+
+  syncTelegramViewportVars();
+
+  const onViewport = () => syncTelegramViewportVars();
+  tg.onEvent?.('viewportChanged', onViewport);
+  tg.onEvent?.('safeAreaChanged', onViewport);
+  tg.onEvent?.('contentSafeAreaChanged', onViewport);
+
+  return () => {
+    tg.offEvent?.('viewportChanged', onViewport);
+    tg.offEvent?.('safeAreaChanged', onViewport);
+    tg.offEvent?.('contentSafeAreaChanged', onViewport);
+  };
+}
+
+export function setTelegramClosingConfirmation(enabled: boolean): void {
+  const tg = getTelegramWebApp();
+  if (!tg) return;
+  try {
+    if (enabled) {
+      tg.enableClosingConfirmation?.();
+    } else {
+      tg.disableClosingConfirmation?.();
+    }
+  } catch {
+    // Ignore on unsupported clients
+  }
+}
+
+export function bindTelegramBackButton(
+  visible: boolean,
+  onBack: () => void
+): () => void {
+  const tg = getTelegramWebApp();
+  const bb = tg?.BackButton;
+  if (!bb) return () => {};
+
+  try {
+    if (visible) {
+      bb.onClick(onBack);
+      bb.show();
+    } else {
+      bb.hide();
+    }
+  } catch {
+    // Ignore on unsupported clients
+  }
+
+  return () => {
+    try {
+      bb.offClick(onBack);
+      bb.hide();
+    } catch {
+      // Ignore
+    }
+  };
+}
+
+export function triggerTelegramHaptic(
+  type: 'tap' | 'success' | 'warning' | 'error'
+): void {
+  const haptic = getTelegramWebApp()?.HapticFeedback;
+  if (!haptic) return;
+  try {
+    if (type === 'tap') {
+      haptic.impactOccurred('light');
+    } else {
+      haptic.notificationOccurred(type);
+    }
+  } catch {
+    // Ignore on unsupported clients
+  }
+}
+
+export function openSafeExternalLink(rawUrl: string): void {
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('https://')) return;
+
+  const tg = getTelegramWebApp();
+  if (tg) {
+    try {
+      if (trimmed.startsWith('https://t.me/') && tg.openTelegramLink) {
+        tg.openTelegramLink(trimmed);
+        return;
+      }
+      if (tg.openLink) {
+        tg.openLink(trimmed);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  window.open(trimmed, '_blank', 'noopener,noreferrer');
+}
+
+export function parseReferralFromEnvironment(verifiedStartParam?: string | null): {
+  refUid?: string;
+  refCode?: string;
+} {
+  const urlParams = new URLSearchParams(window.location.search);
+  const directRef = urlParams.get('ref')?.trim();
+  const directCode = urlParams.get('code')?.trim();
+
+  if (directRef) {
+    return { refUid: directRef, refCode: directCode || undefined };
+  }
+
+  const tg = getTelegramWebApp();
+  const rawStart =
+    verifiedStartParam ||
+    urlParams.get('tgWebAppStartParam') ||
+    urlParams.get('startapp') ||
+    tg?.initDataUnsafe?.start_param ||
+    '';
+
+  const trimmed = rawStart.trim();
+  if (!trimmed) return {};
+
+  // Support both "ref_<uid>" and "ref_<uid>__<code>"
+  if (trimmed.startsWith('ref_')) {
+    const rest = trimmed.slice(4);
+    const [uidPart, codePart] = rest.split('__');
+    return {
+      refUid: uidPart || undefined,
+      refCode: codePart || undefined,
+    };
+  }
+
+  return {};
+}
+
+export async function verifyTelegramInitDataOnBackend(
+  initData: string
+): Promise<TelegramAuthVerificationResult> {
+  try {
+    const response = await fetch('/api/telegram/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData }),
+    });
+    const data = (await response.json()) as TelegramAuthVerificationResult;
+    return data;
+  } catch (err) {
+    return {
+      verified: false,
+      configured: false,
+      error: err instanceof Error ? err.message : 'Network error verifying Telegram session.',
+    };
+  }
+}
+
+export async function fetchPublicAppConfig(): Promise<PublicAppConfig> {
+  try {
+    const response = await fetch('/api/config/public');
+    if (!response.ok) {
+      return { botUsername: null, telegramAuthConfigured: false, firebaseProjectId: null };
+    }
+    return (await response.json()) as PublicAppConfig;
+  } catch {
+    return { botUsername: null, telegramAuthConfigured: false, firebaseProjectId: null };
+  }
+}
