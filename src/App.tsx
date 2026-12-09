@@ -200,19 +200,27 @@ export default function App() {
   );
 
   // Public Firestore streams (enabled games, active categories, active tasks, settings, announcements, ads)
+  const rulesToastShownRef = useRef(false);
   useEffect(() => {
+    const onRulesError = () => {
+      if (rulesToastShownRef.current) return;
+      rulesToastShownRef.current = true;
+      showRewardToast(
+        'Firestore rules not published yet. Publish firestore.rules in Firebase Console.'
+      );
+    };
     const unsubs = [
-      subscribeEnabledGames(setGames),
-      subscribeActiveCategories(setCategories),
-      subscribeActiveTasks(setTasks),
-      subscribeSystemSettings(setSettings),
-      subscribeActiveAnnouncements(setAnnouncements),
-      subscribeActiveAds(setActiveAds),
+      subscribeEnabledGames(setGames, onRulesError),
+      subscribeActiveCategories(setCategories, onRulesError),
+      subscribeActiveTasks(setTasks, onRulesError),
+      subscribeSystemSettings(setSettings, onRulesError),
+      subscribeActiveAnnouncements(setAnnouncements, onRulesError),
+      subscribeActiveAds(setActiveAds, onRulesError),
     ];
     return () => {
       for (const u of unsubs) u();
     };
-  }, []);
+  }, [showRewardToast]);
 
   // Auth Readiness Gate
   useEffect(() => {

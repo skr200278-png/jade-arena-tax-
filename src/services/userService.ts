@@ -169,17 +169,33 @@ export async function updateSafeUserProfile(
   }
 }
 
-export function subscribeEnabledGames(onData: (games: GameItem[]) => void): Unsubscribe {
+function reportPublicListenerError(
+  err: unknown,
+  path: string,
+  onPermissionError?: (err: unknown) => void
+) {
+  console.warn(`Firestore public listener skipped (${path}):`, err instanceof Error ? err.message : err);
+  onPermissionError?.(err);
+}
+
+export function subscribeEnabledGames(
+  onData: (games: GameItem[]) => void,
+  onPermissionError?: (err: unknown) => void
+): Unsubscribe {
   const q = query(collection(db, 'games'), where('enabled', '==', true), limit(50));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as GameItem)),
-    (err) => handleFirestoreError(err, OperationType.LIST, 'games')
+    (err) => {
+      onData([]);
+      reportPublicListenerError(err, 'games', onPermissionError);
+    }
   );
 }
 
 export function subscribeActiveCategories(
-  onData: (cats: GameCategoryItem[]) => void
+  onData: (cats: GameCategoryItem[]) => void,
+  onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
   const q = query(collection(db, 'game_categories'), where('active', '==', true), limit(20));
   return onSnapshot(
@@ -190,16 +206,25 @@ export function subscribeActiveCategories(
         .sort((a, b) => a.sortOrder - b.sortOrder);
       onData(list);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'game_categories')
+    (err) => {
+      onData([]);
+      reportPublicListenerError(err, 'game_categories', onPermissionError);
+    }
   );
 }
 
-export function subscribeActiveTasks(onData: (tasks: TaskItem[]) => void): Unsubscribe {
+export function subscribeActiveTasks(
+  onData: (tasks: TaskItem[]) => void,
+  onPermissionError?: (err: unknown) => void
+): Unsubscribe {
   const q = query(collection(db, 'tasks'), where('active', '==', true), limit(50));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as TaskItem)),
-    (err) => handleFirestoreError(err, OperationType.LIST, 'tasks')
+    (err) => {
+      onData([]);
+      reportPublicListenerError(err, 'tasks', onPermissionError);
+    }
   );
 }
 
@@ -280,7 +305,8 @@ export function subscribeUserReferrals(
 }
 
 export function subscribeSystemSettings(
-  onData: (settings: SystemSettings) => void
+  onData: (settings: SystemSettings) => void,
+  onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
   return onSnapshot(
     doc(db, 'system_settings', 'global'),
@@ -291,29 +317,40 @@ export function subscribeSystemSettings(
         onData(DEFAULT_SYSTEM_SETTINGS);
       }
     },
-    (err) => handleFirestoreError(err, OperationType.GET, 'system_settings/global')
+    (err) => {
+      onData(DEFAULT_SYSTEM_SETTINGS);
+      reportPublicListenerError(err, 'system_settings/global', onPermissionError);
+    }
   );
 }
 
 export function subscribeActiveAnnouncements(
-  onData: (items: AnnouncementItem[]) => void
+  onData: (items: AnnouncementItem[]) => void,
+  onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
   const q = query(collection(db, 'announcements'), where('active', '==', true), limit(10));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as AnnouncementItem)),
-    (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
+    (err) => {
+      onData([]);
+      reportPublicListenerError(err, 'announcements', onPermissionError);
+    }
   );
 }
 
 export function subscribeActiveAds(
-  onData: (items: AdvertisementItem[]) => void
+  onData: (items: AdvertisementItem[]) => void,
+  onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
   const q = query(collection(db, 'advertisements'), where('active', '==', true), limit(10));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as AdvertisementItem)),
-    (err) => handleFirestoreError(err, OperationType.LIST, 'advertisements')
+    (err) => {
+      onData([]);
+      reportPublicListenerError(err, 'advertisements', onPermissionError);
+    }
   );
 }
 
