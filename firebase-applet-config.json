@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0822584881",
-  "appId": "1:683500930707:web:a8bac63b2459f6512b6f66",
-  "apiKey": "AIzaSyCpE6XtBMFatl74Y-sLTjuttTf2RZ8XIdA",
-  "authDomain": "gen-lang-client-0822584881.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-zenithgaminghub-5b5c4444-ae88-40d9-a1c4-25169b46aad3",
-  "storageBucket": "gen-lang-client-0822584881.firebasestorage.app",
-  "messagingSenderId": "683500930707",
-  "measurementId": "",
-  "oAuthClientId": "683500930707-5c5q7oj5guafc9a5g0hblavnj81roono.apps.googleusercontent.com",
+  "projectId": "jadearena-67ab8",
+  "appId": "1:632270076087:web:803a1d8d2b6d7252333532",
+  "apiKey": "AIzaSyAi2eN8AQLub3sAgFBSdIBnqVKP6mFUwCE",
+  "authDomain": "jadearena-67ab8.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "jadearena-67ab8.firebasestorage.app",
+  "messagingSenderId": "632270076087",
+  "measurementId": "G-7HSBB4R44W",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

@@ -6,7 +6,6 @@ import {
   increment,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -216,6 +215,14 @@ export function subscribeUserTaskClaims(
   );
 }
 
+function createdAtMillis(value: unknown): number {
+  if (!value || typeof value !== 'object') return 0;
+  const maybeTs = value as { toMillis?: () => number; seconds?: number };
+  if (typeof maybeTs.toMillis === 'function') return maybeTs.toMillis();
+  if (typeof maybeTs.seconds === 'number') return maybeTs.seconds * 1000;
+  return 0;
+}
+
 export function subscribeUserLedger(
   uid: string,
   onData: (entries: PointLedgerItem[]) => void
@@ -223,12 +230,17 @@ export function subscribeUserLedger(
   const q = query(
     collection(db, 'point_ledger'),
     where('userId', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(40)
+    limit(60)
   );
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => d.data() as PointLedgerItem)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as PointLedgerItem)
+        .sort((a, b) => createdAtMillis(b.createdAt) - createdAtMillis(a.createdAt))
+        .slice(0, 40);
+      onData(list);
+    },
     (err) => handleFirestoreError(err, OperationType.LIST, 'point_ledger')
   );
 }
@@ -240,12 +252,17 @@ export function subscribeUserWithdrawals(
   const q = query(
     collection(db, 'withdrawal_requests'),
     where('userId', '==', uid),
-    orderBy('createdAt', 'desc'),
-    limit(25)
+    limit(40)
   );
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => d.data() as WithdrawalRequestItem)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as WithdrawalRequestItem)
+        .sort((a, b) => createdAtMillis(b.createdAt) - createdAtMillis(a.createdAt))
+        .slice(0, 25);
+      onData(list);
+    },
     (err) => handleFirestoreError(err, OperationType.LIST, 'withdrawal_requests')
   );
 }

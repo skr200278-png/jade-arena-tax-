@@ -297,7 +297,15 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
       showRewardToast('Signed in successfully');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sign-in cancelled.';
+      const code = (err as { code?: string })?.code;
+      let message = err instanceof Error ? err.message : 'Sign-in cancelled.';
+      if (code === 'auth/unauthorized-domain') {
+        message = `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      } else if (code === 'auth/operation-not-allowed') {
+        message = 'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.';
+      } else if (code === 'auth/popup-blocked') {
+        message = 'Sign-in popup blocked. Allow popups for this site and try again.';
+      }
       showRewardToast(message);
     }
   }, [soundEnabled, showRewardToast]);

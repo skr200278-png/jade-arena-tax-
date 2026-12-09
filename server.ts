@@ -303,7 +303,6 @@ async function startServer() {
   app.get('/api/health', (req, res) => {
     const firebaseConfigured = Boolean(
       projectId &&
-        appletConfig.firestoreDatabaseId &&
         appletConfig.firestoreDatabaseId !== 'remixed-database-id'
     );
     const telegramAuthConfigured = Boolean(getTelegramBotToken());
@@ -317,7 +316,7 @@ async function startServer() {
       https: isHttps,
       firebaseConfigured,
       firebaseProjectId: projectId || null,
-      firestoreDatabaseId: appletConfig.firestoreDatabaseId || null,
+      firestoreDatabaseId: appletConfig.firestoreDatabaseId || '(default)',
       telegramAuthConfigured,
       telegramWebhookConfigured,
       botUsernameConfigured: Boolean(getTelegramBotUsername()),
