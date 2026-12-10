@@ -144,6 +144,19 @@ export const BUILDER_TEMPLATES: BuilderTemplateDefinition[] = [
     defaultThumbnail: imgRoyalDice,
     defaultConfig: { words: ['EMERALD', 'VAULT', 'ARENA', 'CIPHER', 'TROPHY'] },
   },
+  {
+    type: 'mini_farm_life',
+    name: 'Mini Farm Life',
+    category: 'Arcade',
+    summary: 'Plant seeds, level up your farm, and watch ads for instant rain, 2x yield, and free royal seeds.',
+    defaultInstructions: 'Plant free crops, harvest to level up, and use Watch Ad boosters to grow faster!',
+    defaultReward: 40,
+    defaultMinScore: 10,
+    defaultMaxReward: 80,
+    defaultDurationLabel: 'Farm Lv+',
+    defaultThumbnail: imgEmeraldStriker,
+    defaultConfig: { durationSec: 60 },
+  },
 ];
 
 export const INITIAL_SEED_GAMES = [

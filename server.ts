@@ -66,8 +66,76 @@ function getTelegramBotUsername(): string {
   return (process.env.TELEGRAM_BOT_USERNAME || '').trim().replace(/^@/, '');
 }
 
-function getTelegramWebhookSecret(): string {
-  return (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+function getEffectiveWebhookSecret(botToken: string): {
+  secret: string;
+  mode: 'custom' | 'auto' | 'none';
+} {
+  const configured = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (configured) {
+    return { secret: configured, mode: 'custom' };
+  }
+  if (!botToken) {
+    return { secret: '', mode: 'none' };
+  }
+  const derived = crypto
+    .createHmac('sha256', 'jadearena-webhook-v1')
+    .update(botToken)
+    .digest('hex')
+    .slice(0, 48);
+  return { secret: derived, mode: 'auto' };
+}
+
+let cachedBotUsername = { username: '', fetchedAt: 0 };
+
+async function resolveBotUsername(botToken: string): Promise<string> {
+  const envUser = getTelegramBotUsername();
+  if (envUser) return envUser;
+  if (!botToken) return '';
+  if (cachedBotUsername.username && Date.now() - cachedBotUsername.fetchedAt < 10 * 60 * 1000) {
+    return cachedBotUsername.username;
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
+    const data = (await res.json()) as { ok?: boolean; result?: { username?: string } };
+    const uname = data?.ok ? String(data?.result?.username || '') : '';
+    if (uname) {
+      cachedBotUsername = { username: uname, fetchedAt: Date.now() };
+    }
+    return uname;
+  } catch {
+    return '';
+  }
+}
+
+function isLocalHost(host: string): boolean {
+  const lower = (host || '').toLowerCase().split(':')[0];
+  return (
+    !lower ||
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower === '127.0.0.1' ||
+    lower === '[::1]'
+  );
+}
+
+function resolveHttpsAppUrl(req: express.Request): string {
+  const envAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envAppUrl.startsWith('https://')) {
+    try {
+      const parsed = new URL(envAppUrl);
+      if (!isLocalHost(parsed.hostname)) {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  const hostHeader = req.get('x-forwarded-host') || req.get('host') || '';
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (hostHeader && isHttps && !isLocalHost(hostHeader)) {
+    return `https://${hostHeader}`;
+  }
+  return '';
 }
 
 interface VerifiedTelegramUser {
@@ -305,8 +373,9 @@ async function startServer() {
       projectId &&
         appletConfig.firestoreDatabaseId !== 'remixed-database-id'
     );
-    const telegramAuthConfigured = Boolean(getTelegramBotToken());
-    const telegramWebhookConfigured = Boolean(getTelegramWebhookSecret());
+    const botToken = getTelegramBotToken();
+    const telegramAuthConfigured = Boolean(botToken);
+    const telegramWebhookConfigured = getEffectiveWebhookSecret(botToken).mode !== 'none';
     const isHttps =
       req.secure || req.headers['x-forwarded-proto'] === 'https';
 
@@ -323,10 +392,12 @@ async function startServer() {
     });
   });
 
-  app.get('/api/config/public', (_req, res) => {
+  app.get('/api/config/public', async (_req, res) => {
+    const botToken = getTelegramBotToken();
+    const botUsername = await resolveBotUsername(botToken);
     res.json({
-      botUsername: getTelegramBotUsername() || null,
-      telegramAuthConfigured: Boolean(getTelegramBotToken()),
+      botUsername: botUsername || null,
+      telegramAuthConfigured: Boolean(botToken),
       firebaseProjectId: projectId || null,
     });
   });
@@ -376,13 +447,13 @@ async function startServer() {
   });
 
   // Ready-to-use BotFather webhook receiver for /start, /play, /tasks, /wallet, /invite, /help
-  app.post('/api/telegram/bot-webhook', async (req, res) => {
+  const handleTelegramWebhook: express.RequestHandler = async (req, res) => {
     const botToken = getTelegramBotToken();
-    const webhookSecret = getTelegramWebhookSecret();
+    const { secret: webhookSecret } = getEffectiveWebhookSecret(botToken);
     if (!botToken || !webhookSecret) {
       res.status(503).json({
         ok: false,
-        error: 'TELEGRAM_BOT_TOKEN or TELEGRAM_WEBHOOK_SECRET is not configured.',
+        error: 'TELEGRAM_BOT_TOKEN is not configured.',
       });
       return;
     }
@@ -398,7 +469,7 @@ async function startServer() {
 
     const update = (req.body || {}) as {
       message?: {
-        chat?: { id?: number };
+        chat?: { id?: number; type?: string };
         text?: string;
       };
       callback_query?: {
@@ -421,46 +492,47 @@ async function startServer() {
     }
 
     const chatId = update.message?.chat?.id;
+    const chatType = update.message?.chat?.type || 'private';
     const rawText = (update.message?.text || '').trim();
     const [rawCommand = '', startArg = ''] = rawText.split(/\s+/);
     const command = rawCommand.split('@')[0].toLowerCase();
 
-    const envAppUrl = (process.env.APP_URL || '').trim();
-    const hostHeader = req.get('host');
-    const inferredHttpsUrl =
-      envAppUrl.startsWith('https://')
-        ? envAppUrl
-        : hostHeader && (req.secure || req.headers['x-forwarded-proto'] === 'https')
-          ? `https://${hostHeader}`
-          : '';
+    const inferredHttpsUrl = resolveHttpsAppUrl(req);
 
     if (chatId && inferredHttpsUrl.startsWith('https://')) {
       const targetUrl = new URL(inferredHttpsUrl);
       let messageText =
-        'Welcome to JadeArena! Tap below to play arcade mini-games, complete quests, and claim rewards.';
+        'Welcome to JadeArena! Tap below to play arcade mini-games, complete quests, and earn rewards.';
       let buttonLabel = 'Play JadeArena';
+      let shouldReply = false;
 
       if (command === '/start') {
+        shouldReply = true;
         if (startArg) {
           targetUrl.searchParams.set('startapp', startArg.slice(0, 64));
         }
       } else if (command === '/play') {
+        shouldReply = true;
         targetUrl.searchParams.set('tab', 'games');
         messageText = 'Jump straight into JadeArena arcade mini-games and earn points.';
         buttonLabel = 'Open Game Center';
       } else if (command === '/tasks') {
+        shouldReply = true;
         targetUrl.searchParams.set('tab', 'tasks');
         messageText = 'Complete daily, social, and sponsored quests to boost your points.';
         buttonLabel = 'View Quests & Tasks';
       } else if (command === '/wallet') {
+        shouldReply = true;
         targetUrl.searchParams.set('tab', 'wallet');
         messageText = 'Check your points balance, ledger history, or request a withdrawal.';
         buttonLabel = 'Open Digital Wallet';
       } else if (command === '/invite') {
+        shouldReply = true;
         targetUrl.searchParams.set('tab', 'profile');
         messageText = 'Grab your squad referral link and invite friends for bonus points.';
         buttonLabel = 'Get Referral Link';
       } else if (command === '/help') {
+        shouldReply = true;
         messageText = [
           'JadeArena Bot Commands:',
           '/start - Open JadeArena Hub',
@@ -470,16 +542,13 @@ async function startServer() {
           '/invite - Referral Invite Link',
         ].join('\n');
         buttonLabel = 'Launch JadeArena';
+      } else if (chatType === 'private' && rawText) {
+        shouldReply = true;
+        messageText =
+          'Tap "Play JadeArena" below to launch the app, or send /help to view all commands.';
       }
 
-      if (
-        command === '/start' ||
-        command === '/play' ||
-        command === '/tasks' ||
-        command === '/wallet' ||
-        command === '/invite' ||
-        command === '/help'
-      ) {
+      if (shouldReply) {
         try {
           await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST',
@@ -506,7 +575,10 @@ async function startServer() {
     }
 
     res.json({ ok: true });
-  });
+  };
+
+  app.post('/api/telegram/bot-webhook', handleTelegramWebhook);
+  app.post('/api/telegram/webhook', handleTelegramWebhook);
 
   app.get('/api/admin/telegram/status', async (req, res) => {
     const decoded = await verifyBearerToken(req);
@@ -520,23 +592,28 @@ async function startServer() {
     }
 
     const botToken = getTelegramBotToken();
-    const webhookSecretConfigured = Boolean(getTelegramWebhookSecret());
+    const { mode: webhookSecretMode } = getEffectiveWebhookSecret(botToken);
     if (!botToken) {
       res.json({
         ok: true,
         botTokenConfigured: false,
-        webhookSecretConfigured,
+        webhookSecretConfigured: webhookSecretMode === 'custom',
+        webhookSecretMode,
         botUsername: getTelegramBotUsername() || null,
         bot: null,
         webhook: null,
+        menuButton: null,
+        commandsCount: 0,
       });
       return;
     }
 
     try {
-      const [meRes, hookRes] = await Promise.all([
+      const [meRes, hookRes, menuRes, cmdsRes] = await Promise.all([
         fetch(`https://api.telegram.org/bot${botToken}/getMe`),
         fetch(`https://api.telegram.org/bot${botToken}/getWebhookInfo`),
+        fetch(`https://api.telegram.org/bot${botToken}/getChatMenuButton`),
+        fetch(`https://api.telegram.org/bot${botToken}/getMyCommands`),
       ]);
       const meJson = (await meRes.json()) as {
         ok?: boolean;
@@ -550,11 +627,20 @@ async function startServer() {
           last_error_message?: string;
         };
       };
+      const menuJson = (await menuRes.json()) as {
+        ok?: boolean;
+        result?: { type?: string; text?: string; web_app?: { url?: string } };
+      };
+      const cmdsJson = (await cmdsRes.json()) as {
+        ok?: boolean;
+        result?: unknown[];
+      };
 
       res.json({
         ok: Boolean(meJson.ok),
         botTokenConfigured: true,
-        webhookSecretConfigured,
+        webhookSecretConfigured: webhookSecretMode !== 'none',
+        webhookSecretMode,
         botUsername: meJson.result?.username || getTelegramBotUsername() || null,
         bot: meJson.ok ? meJson.result || null : null,
         webhook: hookJson.ok
@@ -565,12 +651,22 @@ async function startServer() {
               lastError: hookJson.result?.last_error_message || null,
             }
           : null,
+        menuButton: menuJson.ok
+          ? {
+              configured: menuJson.result?.type === 'web_app',
+              type: menuJson.result?.type || 'default',
+              text: menuJson.result?.text || '',
+              url: menuJson.result?.web_app?.url || '',
+            }
+          : null,
+        commandsCount: Array.isArray(cmdsJson.result) ? cmdsJson.result.length : 0,
       });
     } catch (err) {
       res.status(502).json({
         ok: false,
         botTokenConfigured: true,
-        webhookSecretConfigured,
+        webhookSecretConfigured: webhookSecretMode !== 'none',
+        webhookSecretMode,
         error: err instanceof Error ? err.message : 'Unable to reach Telegram Bot API.',
       });
     }
@@ -596,6 +692,14 @@ async function startServer() {
       return;
     }
 
+    const baseHttpsUrl = resolveHttpsAppUrl(req);
+    const { secret: effectiveSecret } = getEffectiveWebhookSecret(botToken);
+    const errors: string[] = [];
+    let commandsOk = false;
+    let menuButtonOk = false;
+    let webhookOk = false;
+    let botUsername: string | null = getTelegramBotUsername() || null;
+
     try {
       const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/setMyCommands`, {
         method: 'POST',
@@ -612,18 +716,71 @@ async function startServer() {
         }),
       });
       const payload = (await tgRes.json()) as { ok?: boolean; description?: string };
-      if (!payload.ok) {
-        res.status(502).json({
-          ok: false,
-          error: payload.description || 'Telegram setMyCommands failed.',
-        });
-        return;
+      commandsOk = Boolean(payload.ok);
+      if (!commandsOk) {
+        errors.push(payload.description || 'Telegram setMyCommands failed.');
       }
-      res.json({ ok: true });
+
+      if (baseHttpsUrl) {
+        const [menuRes, hookRes, meRes] = await Promise.all([
+          fetch(`https://api.telegram.org/bot${botToken}/setChatMenuButton`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              menu_button: {
+                type: 'web_app',
+                text: 'Play JadeArena',
+                web_app: { url: baseHttpsUrl },
+              },
+            }),
+          }),
+          fetch(`https://api.telegram.org/bot${botToken}/setWebhook`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: `${baseHttpsUrl}/api/telegram/webhook`,
+              secret_token: effectiveSecret,
+              allowed_updates: ['message', 'callback_query'],
+            }),
+          }),
+          fetch(`https://api.telegram.org/bot${botToken}/getMe`),
+        ]);
+        const menuJson = (await menuRes.json()) as { ok?: boolean; description?: string };
+        const hookJson = (await hookRes.json()) as { ok?: boolean; description?: string };
+        const meJson = (await meRes.json()) as {
+          ok?: boolean;
+          result?: { username?: string };
+        };
+
+        menuButtonOk = Boolean(menuJson.ok);
+        if (!menuButtonOk) errors.push(menuJson.description || 'setChatMenuButton failed.');
+
+        webhookOk = Boolean(hookJson.ok);
+        if (!webhookOk) errors.push(hookJson.description || 'setWebhook failed.');
+
+        if (meJson.ok && meJson.result?.username) {
+          botUsername = meJson.result.username;
+          cachedBotUsername = { username: botUsername, fetchedAt: Date.now() };
+        }
+      } else {
+        errors.push('HTTPS site URL not detected for Menu Button & Webhook.');
+      }
+
+      const overallOk = commandsOk && menuButtonOk && webhookOk;
+      res.status(commandsOk ? 200 : 502).json({
+        ok: overallOk,
+        partialOk: commandsOk,
+        commandsOk,
+        menuButtonOk,
+        webhookOk,
+        botUsername,
+        baseUrl: baseHttpsUrl || null,
+        error: errors.length > 0 ? errors.join(' · ') : undefined,
+      });
     } catch (err) {
       res.status(502).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to sync Telegram commands.',
+        error: err instanceof Error ? err.message : 'Unable to sync Telegram bot.',
       });
     }
   });

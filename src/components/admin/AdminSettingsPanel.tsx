@@ -100,6 +100,8 @@ export function AdminSettingsPanel({
     webhookSecretConfigured: boolean;
     botUsername: string | null;
     webhookUrlSet: boolean;
+    menuButtonConfigured: boolean;
+    commandsCount: number;
     error?: string;
   } | null>(null);
 
@@ -112,7 +114,9 @@ export function AdminSettingsPanel({
         botTokenConfigured?: boolean;
         webhookSecretConfigured?: boolean;
         botUsername?: string | null;
-        webhook?: { urlSet?: boolean } | null;
+        webhook?: { urlSet?: boolean; lastError?: string | null } | null;
+        menuButton?: { configured?: boolean } | null;
+        commandsCount?: number;
         error?: string;
       } = {};
       try {
@@ -124,7 +128,7 @@ export function AdminSettingsPanel({
           tgData = (await tgRes.json()) as typeof tgData;
         }
       } catch {
-        // Static host without Express backend
+        // Static host without serverless/Express backend
       }
       setDiagResult({
         firebaseOk: fb.ok,
@@ -133,7 +137,9 @@ export function AdminSettingsPanel({
         webhookSecretConfigured: Boolean(tgData.webhookSecretConfigured),
         botUsername: tgData.botUsername || null,
         webhookUrlSet: Boolean(tgData.webhook?.urlSet),
-        error: fb.error || tgData.error,
+        menuButtonConfigured: Boolean(tgData.menuButton?.configured),
+        commandsCount: Number(tgData.commandsCount || 0),
+        error: fb.error || tgData.error || tgData.webhook?.lastError || undefined,
       });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Diagnostics failed');
@@ -152,17 +158,36 @@ export function AdminSettingsPanel({
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
-        onToast('Bot command sync requires the Node server (server.ts) with TELEGRAM_BOT_TOKEN.');
+        onToast('Deploy Netlify Functions + TELEGRAM_BOT_TOKEN to activate bot remotely.');
         return;
       }
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        onToast(data.error || 'Failed to sync bot commands');
+      const data = (await res.json()) as {
+        ok?: boolean;
+        partialOk?: boolean;
+        commandsOk?: boolean;
+        menuButtonOk?: boolean;
+        webhookOk?: boolean;
+        botUsername?: string | null;
+        error?: string;
+      };
+      if (!res.ok || (!data.ok && !data.partialOk)) {
+        onToast(data.error || 'Failed to activate Telegram bot');
         return;
       }
-      onToast('Telegram Bot commands registered');
+      if (data.ok) {
+        onToast(
+          `Bot activated${data.botUsername ? ` (@${data.botUsername})` : ''}: Commands, Menu & Webhook ready!`
+        );
+      } else {
+        onToast(
+          data.error
+            ? `Commands saved · ${data.error}`
+            : 'Bot commands synced (HTTPS domain needed for Webhook)'
+        );
+      }
+      await handleCheckIntegrations();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to sync Telegram bot commands');
+      onToast(err instanceof Error ? err.message : 'Unable to activate Telegram bot');
     } finally {
       setSyncingCmds(false);
     }
@@ -619,20 +644,27 @@ export function AdminSettingsPanel({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Webhook Secret</span>
+              <span className="text-slate-400">Chat Menu &amp; Commands</span>
               <span
                 className={`font-mono font-bold ${
-                  diagResult.webhookSecretConfigured ? 'text-emerald-400' : 'text-amber-400'
+                  diagResult.menuButtonConfigured && diagResult.commandsCount > 0
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
                 }`}
               >
-                {diagResult.webhookSecretConfigured ? 'Configured' : 'Pending Env'}
+                {diagResult.menuButtonConfigured ? 'Menu Ready' : 'Not Set'} ·{' '}
+                {diagResult.commandsCount} cmd
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-400">Webhook &amp; Bot</span>
-              <span className="font-mono text-slate-200">
+              <span
+                className={`font-mono font-bold ${
+                  diagResult.webhookUrlSet ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
                 {diagResult.botUsername ? `@${diagResult.botUsername}` : 'Not linked'}{' '}
-                {diagResult.webhookUrlSet ? '(Hook Active)' : ''}
+                {diagResult.webhookUrlSet ? '(Hook Active)' : '(Hook Off)'}
               </span>
             </div>
             {diagResult.error && (
@@ -645,10 +677,12 @@ export function AdminSettingsPanel({
           type="button"
           disabled={syncingCmds}
           onClick={() => void handleSyncBotCommands()}
-          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#081020] text-xs font-semibold text-slate-200 hover:border-emerald-400/35"
+          className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
         >
-          <Bot className="h-3.5 w-3.5 text-amber-400" />
-          {syncingCmds ? 'Registering Bot Commands...' : 'Register Bot Commands (/start, /play, /tasks, /wallet)'}
+          <Bot className="h-4 w-4 text-amber-300" />
+          {syncingCmds
+            ? 'Activating Bot Menu, Commands & Webhook...'
+            : 'Activate Bot (Menu Button, /start Commands & Webhook)'}
         </button>
       </section>
     </div>

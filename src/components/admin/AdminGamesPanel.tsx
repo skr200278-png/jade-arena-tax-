@@ -45,6 +45,7 @@ const TEMPLATE_OPTIONS: Array<{ value: GameTemplateType; label: string }> = [
   { value: 'tap_challenge', label: 'Tap Challenge' },
   { value: 'spin_wheel', label: 'Spin Wheel' },
   { value: 'word_puzzle', label: 'Word Puzzle' },
+  { value: 'mini_farm_life', label: 'Mini Farm Life (Level + Ads)' },
 ];
 
 export function AdminGamesPanel({

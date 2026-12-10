@@ -247,7 +247,11 @@ export default function App() {
   }, [showRewardToast]);
 
   const monetagConfig = useMemo(() => {
-    const slot = activeAds.find((ad) => ad.placementType !== 'banner');
+    const slot = activeAds.find(
+      (ad) =>
+        ad.placementType !== 'banner' &&
+        !ad.providerName.toLowerCase().includes('adsgram')
+    );
     return {
       zoneId: normalizeMonetagZoneId(slot?.sdkOrSlotId),
       providerName: slot?.providerName || 'Monetag',
@@ -257,6 +261,15 @@ export default function App() {
         : 50,
       dailyLimit: slot ? Math.max(1, Math.round(slot.dailyUserLimit || 15)) : 15,
     };
+  }, [activeAds]);
+
+  const adsGramBlockId = useMemo(() => {
+    const slot = activeAds.find(
+      (ad) =>
+        ad.providerName.toLowerCase().includes('adsgram') &&
+        Boolean(ad.sdkOrSlotId?.trim())
+    );
+    return slot?.sdkOrSlotId?.trim();
   }, [activeAds]);
 
   useEffect(() => {
@@ -906,6 +919,7 @@ export default function App() {
           soundEnabled={soundEnabled}
           previewMode={Boolean(previewGame)}
           monetagZoneId={monetagConfig.zoneId}
+          adsGramBlockId={adsGramBlockId}
           telegramUserId={profile?.telegramId || profile?.uid}
           adBonusPts={monetagConfig.rewardPerView}
           adViewsRemaining={Math.max(0, monetagConfig.dailyLimit - adViewsToday)}

@@ -23,12 +23,14 @@ import {
 } from './BuilderGameTemplates';
 import { showMonetagRewardedAd } from '../lib/monetag';
 import { GameArtwork } from './GameArtwork';
+import { MiniFarmLifeGame } from './MiniFarmLifeGame';
 
 interface GameModalProps {
   game: GameItem | null;
   soundEnabled: boolean;
   previewMode?: boolean;
   monetagZoneId?: string;
+  adsGramBlockId?: string;
   telegramUserId?: string;
   adBonusPts?: number;
   adViewsRemaining?: number;
@@ -45,6 +47,7 @@ export function GameModal({
   soundEnabled,
   previewMode = false,
   monetagZoneId,
+  adsGramBlockId,
   telegramUserId,
   adBonusPts = 50,
   adViewsRemaining = 0,
@@ -243,6 +246,19 @@ export function GameModal({
             rewardPoints={game.rewardPoints}
             maxRewardLimit={game.maxRewardLimit}
             soundEnabled={soundEnabled}
+            onFinish={finishGame}
+          />
+        );
+      case 'mini_farm_life':
+        return (
+          <MiniFarmLifeGame
+            userKey={telegramUserId || 'guest'}
+            rewardPoints={game.rewardPoints}
+            maxRewardLimit={game.maxRewardLimit}
+            soundEnabled={soundEnabled}
+            monetagZoneId={monetagZoneId}
+            adsGramBlockId={adsGramBlockId}
+            telegramUserId={telegramUserId}
             onFinish={finishGame}
           />
         );

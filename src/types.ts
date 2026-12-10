@@ -13,7 +13,8 @@ export type GameTemplateType =
   | 'number_puzzle'
   | 'tap_challenge'
   | 'spin_wheel'
-  | 'word_puzzle';
+  | 'word_puzzle'
+  | 'mini_farm_life';
 
 export interface QuizQuestionConfig {
   question: string;
