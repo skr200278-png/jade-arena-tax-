@@ -500,52 +500,80 @@ async function startServer() {
     const inferredHttpsUrl = resolveHttpsAppUrl(req);
 
     if (chatId && inferredHttpsUrl.startsWith('https://')) {
-      const targetUrl = new URL(inferredHttpsUrl);
-      let messageText =
-        'Welcome to JadeArena! Tap below to play arcade mini-games, complete quests, and earn rewards.';
-      let buttonLabel = 'Play JadeArena';
+      const makeTabUrl = (tab: string) => {
+        const u = new URL(inferredHttpsUrl);
+        if (tab) u.searchParams.set('tab', tab);
+        if (startArg) u.searchParams.set('startapp', startArg.slice(0, 64));
+        return u.toString();
+      };
+
+      const homeUrl = makeTabUrl('');
+      const gamesUrl = makeTabUrl('games');
+      const tasksUrl = makeTabUrl('tasks');
+      const walletUrl = makeTabUrl('wallet');
+      const profileUrl = makeTabUrl('profile');
+
+      let primaryLabel = '🎮 PLAY JADEARENA';
+      let primaryUrl = homeUrl;
+      let messageText = [
+        '🎮 <b>JadeArena — Game &amp; Rewards Bot</b>',
+        '',
+        '<b>Welcome to JadeArena!</b>',
+        'Play games, complete quests and earn rewards.',
+      ].join('\n');
       let shouldReply = false;
 
       if (command === '/start') {
         shouldReply = true;
-        if (startArg) {
-          targetUrl.searchParams.set('startapp', startArg.slice(0, 64));
-        }
       } else if (command === '/play') {
         shouldReply = true;
-        targetUrl.searchParams.set('tab', 'games');
-        messageText = 'Jump straight into JadeArena arcade mini-games and earn points.';
-        buttonLabel = 'Open Game Center';
+        primaryLabel = '🎮 OPEN GAME CENTER';
+        primaryUrl = gamesUrl;
+        messageText = [
+          '🎮 <b>JadeArena Game Center</b>',
+          '',
+          'Jump straight into mini-games and earn points.',
+        ].join('\n');
       } else if (command === '/tasks') {
         shouldReply = true;
-        targetUrl.searchParams.set('tab', 'tasks');
-        messageText = 'Complete daily, social, and sponsored quests to boost your points.';
-        buttonLabel = 'View Quests & Tasks';
+        primaryLabel = '🎯 OPEN DAILY QUESTS';
+        primaryUrl = tasksUrl;
+        messageText = [
+          '🎯 <b>JadeArena Daily Quests</b>',
+          '',
+          'Complete daily, social, and sponsored quests to boost your points.',
+        ].join('\n');
       } else if (command === '/wallet') {
         shouldReply = true;
-        targetUrl.searchParams.set('tab', 'wallet');
-        messageText = 'Check your points balance, ledger history, or request a withdrawal.';
-        buttonLabel = 'Open Digital Wallet';
+        primaryLabel = '💰 OPEN MY WALLET';
+        primaryUrl = walletUrl;
+        messageText = [
+          '💰 <b>JadeArena Digital Wallet</b>',
+          '',
+          'Check your points balance, history, or request a withdrawal.',
+        ].join('\n');
       } else if (command === '/invite') {
         shouldReply = true;
-        targetUrl.searchParams.set('tab', 'profile');
-        messageText = 'Grab your squad referral link and invite friends for bonus points.';
-        buttonLabel = 'Get Referral Link';
+        primaryLabel = '👥 INVITE FRIENDS';
+        primaryUrl = profileUrl;
+        messageText = [
+          '👥 <b>JadeArena Squad Invite</b>',
+          '',
+          'Grab your referral link and earn bonus points for every friend who joins.',
+        ].join('\n');
       } else if (command === '/help') {
         shouldReply = true;
         messageText = [
-          'JadeArena Bot Commands:',
-          '/start - Open JadeArena Hub',
-          '/play - Jump to Game Center',
-          '/tasks - View Daily & Social Quests',
-          '/wallet - Balance & Withdrawals',
-          '/invite - Referral Invite Link',
+          '🎮 <b>JadeArena Bot Menu</b>',
+          '',
+          '/start — 🏠 Home',
+          '/play — 🎮 Play Games',
+          '/tasks — 🎯 Daily Quests',
+          '/wallet — 💰 My Wallet',
+          '/invite — 👥 Invite Friends',
         ].join('\n');
-        buttonLabel = 'Launch JadeArena';
       } else if (chatType === 'private' && rawText) {
         shouldReply = true;
-        messageText =
-          'Tap "Play JadeArena" below to launch the app, or send /help to view all commands.';
       }
 
       if (shouldReply) {
@@ -556,13 +584,17 @@ async function startServer() {
             body: JSON.stringify({
               chat_id: chatId,
               text: messageText,
+              parse_mode: 'HTML',
               reply_markup: {
                 inline_keyboard: [
+                  [{ text: primaryLabel, web_app: { url: primaryUrl } }],
                   [
-                    {
-                      text: buttonLabel,
-                      web_app: { url: targetUrl.toString() },
-                    },
+                    { text: '🏠 Home', web_app: { url: homeUrl } },
+                    { text: '🎯 Tasks', web_app: { url: tasksUrl } },
+                  ],
+                  [
+                    { text: '💰 Wallet', web_app: { url: walletUrl } },
+                    { text: '🎮 Games', web_app: { url: gamesUrl } },
                   ],
                 ],
               },
@@ -706,12 +738,12 @@ async function startServer() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           commands: [
-            { command: 'start', description: 'Open JadeArena Hub' },
-            { command: 'play', description: 'Play arcade mini-games' },
-            { command: 'tasks', description: 'Complete quests & earn points' },
-            { command: 'wallet', description: 'Check wallet & withdrawals' },
-            { command: 'invite', description: 'Get referral invite link' },
-            { command: 'help', description: 'Show available bot commands' },
+            { command: 'start', description: '🏠 Home' },
+            { command: 'play', description: '🎮 Play Games' },
+            { command: 'tasks', description: '🎯 Daily Quests' },
+            { command: 'wallet', description: '💰 My Wallet' },
+            { command: 'invite', description: '👥 Invite Friends' },
+            { command: 'help', description: 'ℹ️ Bot Commands' },
           ],
         }),
       });

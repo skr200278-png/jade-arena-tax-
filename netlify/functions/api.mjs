@@ -555,12 +555,12 @@ export async function handler(event) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           commands: [
-            { command: 'start', description: 'Open JadeArena Hub' },
-            { command: 'play', description: 'Play arcade mini-games' },
-            { command: 'tasks', description: 'Complete quests & earn points' },
-            { command: 'wallet', description: 'Check wallet & withdrawals' },
-            { command: 'invite', description: 'Get referral invite link' },
-            { command: 'help', description: 'Show available bot commands' },
+            { command: 'start', description: '🏠 Home' },
+            { command: 'play', description: '🎮 Play Games' },
+            { command: 'tasks', description: '🎯 Daily Quests' },
+            { command: 'wallet', description: '💰 My Wallet' },
+            { command: 'invite', description: '👥 Invite Friends' },
+            { command: 'help', description: 'ℹ️ Bot Commands' },
           ],
         }),
       });
