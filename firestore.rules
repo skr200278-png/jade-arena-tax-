@@ -352,8 +352,8 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedUser() && isValidId(userId) && isOwner(userId) && isValidUserCreate(incoming(), userId);
-      allow update: if isVerifiedUser() && isValidId(userId) && isValidUserDoc(incoming()) &&
+      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) && isValidUserCreate(incoming(), userId);
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserDoc(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -405,7 +405,7 @@ service cloud.firestore {
       match /private/{docId} {
         allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
         allow list: if isAdmin() || isOwner(userId);
-        allow create: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && isOwner(userId) &&
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(docId) && isOwner(userId) &&
           incoming().keys().hasAll(['uid', 'email', 'createdAt']) &&
           incoming().keys().hasOnly(['uid', 'email', 'createdAt']) &&
           incoming().uid == userId &&
@@ -441,7 +441,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            isVerifiedUser() &&
+            isSignedIn() &&
             existing().enabled == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['playCount', 'updatedAt']) &&
             incoming().playCount == existing().playCount + 1
@@ -453,12 +453,12 @@ service cloud.firestore {
     match /game_sessions/{sessionId} {
       allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(sessionId) && isValidGameSession(incoming()) &&
+      allow create: if isSignedIn() && isValidId(sessionId) && isValidGameSession(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'started' &&
         incoming().startedAt == request.time &&
         exists(/databases/$(database)/documents/games/$(incoming().gameId));
-      allow update: if isVerifiedUser() && isValidId(sessionId) && isValidGameSession(incoming()) &&
+      allow update: if isSignedIn() && isValidId(sessionId) && isValidGameSession(incoming()) &&
         existing().userId == request.auth.uid &&
         existing().status == 'started' &&
         incoming().status == 'completed' &&
@@ -473,7 +473,7 @@ service cloud.firestore {
     match /game_scores/{scoreId} {
       allow get: if isValidId(scoreId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(scoreId) && isValidGameScore(incoming()) &&
+      allow create: if isSignedIn() && isValidId(scoreId) && isValidGameScore(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         exists(/databases/$(database)/documents/game_sessions/$(incoming().sessionId)) &&
@@ -495,7 +495,7 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            isVerifiedUser() &&
+            isSignedIn() &&
             existing().active == true &&
             existing().claimCount < existing().maxClaims &&
             incoming().diff(existing()).affectedKeys().hasOnly(['claimCount', 'updatedAt']) &&
@@ -509,7 +509,7 @@ service cloud.firestore {
     match /task_claims/{claimId} {
       allow get: if isValidId(claimId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(claimId) && isValidTaskClaim(incoming()) &&
+      allow create: if isSignedIn() && isValidId(claimId) && isValidTaskClaim(incoming()) &&
         incoming().userId == request.auth.uid &&
         claimId == (incoming().taskId + '_' + request.auth.uid) &&
         incoming().status == 'claimed' &&
@@ -523,7 +523,7 @@ service cloud.firestore {
     match /point_ledger/{ledgerId} {
       allow get: if isValidId(ledgerId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(ledgerId) && isValidPointLedger(incoming()) &&
+      allow create: if isSignedIn() && isValidId(ledgerId) && isValidPointLedger(incoming()) &&
         incoming().createdAt == request.time &&
         (
           isAdmin() ||
@@ -556,14 +556,14 @@ service cloud.firestore {
         isAdmin()
       );
       allow list: if isSignedIn() && (resource.data.referrerUid == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(referralId) && isValidReferral(incoming()) &&
+      allow create: if isSignedIn() && isValidId(referralId) && isValidReferral(incoming()) &&
         referralId == request.auth.uid &&
         incoming().referredUid == request.auth.uid &&
         incoming().referrerUid != request.auth.uid &&
         exists(/databases/$(database)/documents/users/$(incoming().referrerUid)) &&
         incoming().status == 'qualified' &&
         incoming().createdAt == request.time;
-      allow update: if isVerifiedUser() && isValidId(referralId) && isValidReferral(incoming()) &&
+      allow update: if isSignedIn() && isValidId(referralId) && isValidReferral(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().referrerUid == existing().referrerUid &&
         incoming().referredUid == existing().referredUid &&
@@ -582,7 +582,7 @@ service cloud.firestore {
     match /withdrawal_requests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() && isValidId(requestId) && isValidWithdrawal(incoming()) &&
+      allow create: if isSignedIn() && isValidId(requestId) && isValidWithdrawal(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&

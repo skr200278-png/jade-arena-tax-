@@ -288,6 +288,10 @@ export async function verifyTelegramInitDataOnBackend(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ initData }),
     });
+    const ct = response.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      return { verified: false, configured: false };
+    }
     const data = (await response.json()) as TelegramAuthVerificationResult;
     return data;
   } catch (err) {
@@ -302,7 +306,8 @@ export async function verifyTelegramInitDataOnBackend(
 export async function fetchPublicAppConfig(): Promise<PublicAppConfig> {
   try {
     const response = await fetch('/api/config/public');
-    if (!response.ok) {
+    const ct = response.headers.get('content-type') || '';
+    if (!response.ok || !ct.includes('application/json')) {
       return { botUsername: null, telegramAuthConfigured: false, firebaseProjectId: null };
     }
     return (await response.json()) as PublicAppConfig;

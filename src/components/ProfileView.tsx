@@ -3,6 +3,7 @@ import {
   Award,
   Check,
   Copy,
+  Link2,
   LogIn,
   LogOut,
   Save,
@@ -12,6 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { isTelegramEnvironment } from '../lib/telegram';
 import { DEFAULT_AVATAR_URL } from '../data/defaultTemplates';
 import type {
   ReferralItem,
@@ -25,6 +27,7 @@ interface ProfileViewProps {
   settings: SystemSettings;
   referrals: ReferralItem[];
   telegramSession: TelegramVerifiedSession | null;
+  isAnonymous: boolean;
   soundEnabled: boolean;
   reducedMotion: boolean;
   copiedReferral: boolean;
@@ -33,6 +36,7 @@ interface ProfileViewProps {
   onCopyReferral: () => void;
   onSaveProfile: (patch: { name?: string; handle?: string; telegramId?: string }) => Promise<void>;
   onClaimReferral: (referral: ReferralItem) => Promise<void>;
+  onLinkGoogle: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -42,6 +46,7 @@ export function ProfileView({
   settings,
   referrals,
   telegramSession,
+  isAnonymous,
   soundEnabled,
   reducedMotion,
   copiedReferral,
@@ -50,6 +55,7 @@ export function ProfileView({
   onCopyReferral,
   onSaveProfile,
   onClaimReferral,
+  onLinkGoogle,
   onSignIn,
   onSignOut,
 }: ProfileViewProps) {
@@ -88,7 +94,7 @@ export function ProfileView({
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-bold text-slate-950"
             >
               <LogIn className="h-4 w-4" />
-              Sign In with Google
+              {isTelegramEnvironment() ? 'Continue with Telegram' : 'Sign In with Google'}
             </button>
           </div>
         </div>
@@ -394,6 +400,20 @@ export function ProfileView({
               {reducedMotion ? 'On' : 'Off'}
             </span>
           </button>
+
+          {isAnonymous && !isTelegramEnvironment() && (
+            <button
+              type="button"
+              onClick={onLinkGoogle}
+              className="flex min-h-[46px] w-full items-center justify-between py-2 text-left text-emerald-300"
+            >
+              <div className="flex items-center gap-2.5">
+                <Link2 className="h-4 w-4" />
+                <span className="text-xs font-semibold">Link Google Account (Backup)</span>
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-400">Link</span>
+            </button>
+          )}
 
           <button
             type="button"

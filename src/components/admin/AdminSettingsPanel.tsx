@@ -108,16 +108,24 @@ export function AdminSettingsPanel({
     try {
       const fb = await verifyFirebaseConnectivity();
       const idToken = await adminUser.getIdToken();
-      const tgRes = await fetch('/api/admin/telegram/status', {
-        headers: { Authorization: `Bearer ${idToken}` },
-      });
-      const tgData = (await tgRes.json()) as {
+      let tgData: {
         botTokenConfigured?: boolean;
         webhookSecretConfigured?: boolean;
         botUsername?: string | null;
         webhook?: { urlSet?: boolean } | null;
         error?: string;
-      };
+      } = {};
+      try {
+        const tgRes = await fetch('/api/admin/telegram/status', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const ct = tgRes.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          tgData = (await tgRes.json()) as typeof tgData;
+        }
+      } catch {
+        // Static host without Express backend
+      }
       setDiagResult({
         firebaseOk: fb.ok,
         firebaseProjectId: fb.projectId,
@@ -142,6 +150,11 @@ export function AdminSettingsPanel({
         method: 'POST',
         headers: { Authorization: `Bearer ${idToken}` },
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        onToast('Bot command sync requires the Node server (server.ts) with TELEGRAM_BOT_TOKEN.');
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         onToast(data.error || 'Failed to sync bot commands');

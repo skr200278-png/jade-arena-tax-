@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  getRedirectResult,
+  linkWithPopup,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -26,6 +26,7 @@ import {
   fetchPublicAppConfig,
   getTelegramWebApp,
   initTelegramWebApp,
+  isTelegramEnvironment,
   parseReferralFromEnvironment,
   setTelegramClosingConfirmation,
   triggerTelegramHaptic,
@@ -121,6 +122,7 @@ export default function App() {
   const bootstrappedRef = useRef(false);
   const syncedTgRef = useRef<string | null>(null);
   const signingInRef = useRef(false);
+  const autoTgSignInAttemptedRef = useRef(false);
 
   // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
   useEffect(() => {
@@ -230,36 +232,7 @@ export default function App() {
     };
   }, [showRewardToast]);
 
-  // Resolve pending redirect sign-in result on top-level mobile browsers
-  useEffect(() => {
-    let active = true;
-    void getRedirectResult(auth)
-      .then((result) => {
-        if (active && result?.user) {
-          showRewardToast('Signed in successfully');
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        const code = (err as { code?: string })?.code;
-        if (code === 'auth/unauthorized-domain') {
-          showRewardToast(
-            `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
-          );
-        } else if (code === 'auth/operation-not-allowed') {
-          showRewardToast(
-            'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.'
-          );
-        } else if (err instanceof Error) {
-          showRewardToast(err.message);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [showRewardToast]);
-
-  // Auth Readiness Gate
+  // Auth Readiness Gate (+ automatic Telegram Mini App sign-in)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
@@ -273,17 +246,54 @@ export default function App() {
         setLedger([]);
         setWithdrawals([]);
         setReferrals([]);
+
+        if (isTelegramEnvironment() && !autoTgSignInAttemptedRef.current) {
+          autoTgSignInAttemptedRef.current = true;
+          try {
+            await signInAnonymously(auth);
+          } catch (err) {
+            const code = (err as { code?: string })?.code;
+            if (
+              code === 'auth/operation-not-allowed' ||
+              code === 'auth/admin-restricted-operation'
+            ) {
+              showRewardToast(
+                'Enable Anonymous Sign-In in Firebase Console → Authentication → Sign-in method for Telegram Auto-Login.'
+              );
+            }
+          }
+        }
         return;
       }
 
+      const tgUser = getTelegramWebApp()?.initDataUnsafe?.user;
       const { refUid, refCode } = parseReferralFromEnvironment(
         getTelegramWebApp()?.initDataUnsafe?.start_param
       );
 
       try {
-        await ensureUserProfile(user, refUid, refCode);
+        await ensureUserProfile(
+          user,
+          refUid,
+          refCode,
+          tgUser
+            ? {
+                id: tgUser.id,
+                firstName: tgUser.first_name,
+                lastName: tgUser.last_name,
+                username: tgUser.username,
+                photoUrl: tgUser.photo_url,
+              }
+            : undefined
+        );
       } catch (err) {
         console.error('Profile initialization error:', err);
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.toLowerCase().includes('permission')) {
+          showRewardToast(
+            'Publish the updated firestore.rules in Firebase Console to enable player login.'
+          );
+        }
       }
 
       const authorized = await checkAdminAuthorization(user);
@@ -299,7 +309,7 @@ export default function App() {
       }
     });
     return unsub;
-  }, []);
+  }, [showRewardToast]);
 
   // Authenticated User Subscriptions
   const uid = firebaseUser?.uid;
@@ -339,49 +349,75 @@ export default function App() {
     if (signingInRef.current) return;
     signingInRef.current = true;
     try {
+      if (isTelegramEnvironment()) {
+        playSound('tap', soundEnabled);
+        triggerTelegramHaptic('tap');
+        await signInAnonymously(auth);
+        showRewardToast('Signed in with Telegram');
+        return;
+      }
+
+      // Trigger popup immediately inside the user tap gesture before sound/haptic side effects
+      const popupPromise = signInWithPopup(auth, googleProvider);
       playSound('tap', soundEnabled);
       triggerTelegramHaptic('tap');
-      await signInWithPopup(auth, googleProvider);
+      await popupPromise;
       showRewardToast('Signed in successfully');
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      const isTopLevelBrowser = (() => {
-        try {
-          return window.self === window.top;
-        } catch {
-          return false;
-        }
-      })();
+      const rawMessage = err instanceof Error ? err.message : '';
+      let message = rawMessage || 'Sign-in cancelled.';
 
-      if (
-        isTopLevelBrowser &&
-        (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request')
-      ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          const redirectMsg =
-            redirectErr instanceof Error ? redirectErr.message : 'Unable to start sign-in.';
-          showRewardToast(redirectMsg);
-          return;
-        }
-      }
-
-      let message = err instanceof Error ? err.message : 'Sign-in cancelled.';
       if (code === 'auth/unauthorized-domain') {
         message = `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
-      } else if (code === 'auth/operation-not-allowed') {
-        message = 'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.';
+      } else if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/admin-restricted-operation'
+      ) {
+        message = isTelegramEnvironment()
+          ? 'Enable Anonymous Sign-In in Firebase Console → Authentication → Sign-in method.'
+          : 'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.';
       } else if (code === 'auth/popup-blocked') {
-        message = 'Sign-in popup blocked. Allow popups for this site and try again.';
+        message =
+          'Popup blocked by browser. Allow popups in browser settings or open this page in Chrome and tap Sign In.';
       } else if (
         code === 'auth/cancelled-popup-request' ||
         code === 'auth/popup-closed-by-user'
       ) {
         message = 'Sign-in popup was closed. Please tap Sign In once and complete Google login.';
+      } else if (
+        code === 'auth/missing-initial-state' ||
+        rawMessage.toLowerCase().includes('missing initial state')
+      ) {
+        message =
+          'Browser blocked sign-in state. Please open this page in Chrome (not an in-app browser) and tap Sign In.';
       }
       showRewardToast(message);
+    } finally {
+      signingInRef.current = false;
+    }
+  }, [soundEnabled, showRewardToast]);
+
+  const handleLinkGoogle = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current || !current.isAnonymous) return;
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    try {
+      const linkPromise = linkWithPopup(current, googleProvider);
+      playSound('tap', soundEnabled);
+      triggerTelegramHaptic('tap');
+      await linkPromise;
+      const authorized = await checkAdminAuthorization(auth.currentUser);
+      setIsAdmin(authorized);
+      showRewardToast('Google account linked successfully');
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/credential-already-in-use') {
+        showRewardToast('This Google account already exists. Open in Chrome and Sign In directly.');
+      } else {
+        showRewardToast(err instanceof Error ? err.message : 'Unable to link Google account.');
+      }
     } finally {
       signingInRef.current = false;
     }
@@ -733,6 +769,7 @@ export default function App() {
                       settings={settings}
                       referrals={referrals}
                       telegramSession={telegramSession}
+                      isAnonymous={Boolean(firebaseUser?.isAnonymous)}
                       soundEnabled={soundEnabled}
                       reducedMotion={reducedMotion}
                       copiedReferral={copiedReferral}
@@ -741,6 +778,7 @@ export default function App() {
                       onCopyReferral={handleCopyReferral}
                       onSaveProfile={handleSaveProfile}
                       onClaimReferral={handleClaimReferral}
+                      onLinkGoogle={() => void handleLinkGoogle()}
                       onSignIn={() => void handleSignIn()}
                       onSignOut={() => void handleSignOut()}
                     />

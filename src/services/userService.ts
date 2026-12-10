@@ -49,10 +49,19 @@ export function todayDateString(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export interface TelegramProfileSeed {
+  id?: number;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
+  photoUrl?: string;
+}
+
 export async function ensureUserProfile(
   firebaseUser: FirebaseUser,
   referrerUidParam?: string,
-  referrerCodeParam?: string
+  referrerCodeParam?: string,
+  tgSeed?: TelegramProfileSeed
 ): Promise<UserProfile> {
   const uid = firebaseUser.uid;
   const userRef = doc(db, 'users', uid);
@@ -63,17 +72,39 @@ export async function ensureUserProfile(
       return snap.data() as UserProfile;
     }
 
-    const displayName = (firebaseUser.displayName || 'Player').slice(0, 80);
-    const emailPrefix = (firebaseUser.email || 'player').split('@')[0];
-    const handle = `@${emailPrefix.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 24)}`;
+    const tgFullName = [tgSeed?.firstName, tgSeed?.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const displayName = (firebaseUser.displayName || tgFullName || 'Player').slice(0, 80);
+
+    const safeTgUsername = (tgSeed?.username || '')
+      .replace(/[^a-zA-Z0-9_]/g, '_')
+      .slice(0, 24);
+    const emailPrefix = firebaseUser.email ? firebaseUser.email.split('@')[0] : '';
+    const safeEmailPrefix = emailPrefix.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 24);
+    const handle = safeTgUsername
+      ? `@${safeTgUsername}`
+      : safeEmailPrefix
+        ? `@${safeEmailPrefix}`
+        : tgSeed?.id
+          ? `@tg_${tgSeed.id}`
+          : `@player_${uid.slice(0, 6)}`;
+
+    const safeAvatar =
+      firebaseUser.photoURL ||
+      (tgSeed?.photoUrl && tgSeed.photoUrl.startsWith('https://')
+        ? tgSeed.photoUrl.slice(0, 500)
+        : DEFAULT_AVATAR_URL);
+
     const referralCode = `JADE-${uid.slice(0, 5).toUpperCase()}`;
 
     const newUser: UserProfile = {
       uid,
       name: displayName,
       handle,
-      avatar: firebaseUser.photoURL || DEFAULT_AVATAR_URL,
-      telegramId: '',
+      avatar: safeAvatar,
+      telegramId: tgSeed?.id ? String(tgSeed.id).slice(0, 64) : '',
       level: 1,
       xp: 0,
       xpNext: 500,
