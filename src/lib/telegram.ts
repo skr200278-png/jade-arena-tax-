@@ -42,6 +42,17 @@ interface TelegramWebAppInstance {
     notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
     selectionChanged: () => void;
   };
+  CloudStorage?: {
+    setItem: (key: string, value: string, cb?: (err: unknown, ok?: boolean) => void) => unknown;
+    getItem: (key: string, cb?: (err: unknown, val?: string | null) => void) => unknown;
+    getItems: (
+      keys: string[],
+      cb?: (err: unknown, vals?: Record<string, string>) => void
+    ) => unknown;
+    removeItem: (key: string, cb?: (err: unknown, ok?: boolean) => void) => unknown;
+    removeItems: (keys: string[], cb?: (err: unknown, ok?: boolean) => void) => unknown;
+    getKeys: (cb?: (err: unknown, keys?: string[]) => void) => unknown;
+  };
   ready?: () => void;
   expand?: () => void;
   setHeaderColor?: (color: string) => void;
@@ -129,8 +140,88 @@ export function syncTelegramViewportVars(): void {
   }
 }
 
+export function ensureTelegramCloudStorageCompatibility(): void {
+  const tg = getTelegramWebApp();
+  if (!tg?.CloudStorage || supportsTelegramVersion(tg, '6.9')) return;
+  const cs = tg.CloudStorage;
+  const prefix = 'tg_cloud_shim:';
+
+  try {
+    cs.setItem = (key, value, cb) => {
+      try {
+        window.localStorage.setItem(`${prefix}${key}`, String(value));
+      } catch {
+        // Ignore storage errors
+      }
+      cb?.(null, true);
+      return cs;
+    };
+    cs.getItem = (key, cb) => {
+      let val: string | null = null;
+      try {
+        val = window.localStorage.getItem(`${prefix}${key}`);
+      } catch {
+        val = null;
+      }
+      cb?.(null, val ?? '');
+      return cs;
+    };
+    cs.getItems = (keys, cb) => {
+      const result: Record<string, string> = {};
+      try {
+        for (const k of keys) {
+          const val = window.localStorage.getItem(`${prefix}${k}`);
+          if (val !== null) result[k] = val;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      cb?.(null, result);
+      return cs;
+    };
+    cs.removeItem = (key, cb) => {
+      try {
+        window.localStorage.removeItem(`${prefix}${key}`);
+      } catch {
+        // Ignore storage errors
+      }
+      cb?.(null, true);
+      return cs;
+    };
+    cs.removeItems = (keys, cb) => {
+      try {
+        for (const k of keys) {
+          window.localStorage.removeItem(`${prefix}${k}`);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      cb?.(null, true);
+      return cs;
+    };
+    cs.getKeys = (cb) => {
+      const keys: string[] = [];
+      try {
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const full = window.localStorage.key(i);
+          if (full && full.startsWith(prefix)) {
+            keys.push(full.slice(prefix.length));
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      cb?.(null, keys);
+      return cs;
+    };
+  } catch {
+    // Ignore if CloudStorage object is frozen
+  }
+}
+
 export function initTelegramWebApp(): () => void {
   const tg = getTelegramWebApp();
+  ensureTelegramCloudStorageCompatibility();
   if (!tg || !isTelegramEnvironment()) return () => {};
 
   try {

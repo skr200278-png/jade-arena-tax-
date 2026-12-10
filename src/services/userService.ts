@@ -788,3 +788,49 @@ export async function submitWithdrawalRequest(params: {
     handleFirestoreError(err, OperationType.WRITE, `withdrawal_requests/${requestId}`);
   }
 }
+
+export async function claimRewardedAdBonus(params: {
+  user: UserProfile;
+  rewardPoints: number;
+  providerName: string;
+  zoneId: string;
+  watchNumber: number;
+}): Promise<number> {
+  const { user, rewardPoints, providerName, zoneId, watchNumber } = params;
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+
+  const boundedReward = Math.max(1, Math.min(250, Math.round(rewardPoints)));
+  const today = todayDateString();
+  const ledgerId = makeId('led');
+  const newBalance = user.balance + boundedReward;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'daily',
+      amount: boundedReward,
+      balanceAfter: newBalance,
+      title: `${providerName.slice(0, 40)} Ad Reward`,
+      subtitle: `Zone ${zoneId} · Watch #${watchNumber}`,
+      referenceId: `ad_${today}_${watchNumber}`,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      xp: user.xp + 15,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return boundedReward;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'claimRewardedAdBonus');
+  }
+}
+

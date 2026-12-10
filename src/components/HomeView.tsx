@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { todayDateString } from '../services/userService';
 import type {
-  AdvertisementItem,
   AnnouncementItem,
   GameItem,
   SystemSettings,
@@ -31,14 +30,20 @@ interface HomeViewProps {
   tasks: TaskItem[];
   claimedTaskIds: Set<string>;
   announcements: AnnouncementItem[];
-  activeAds: AdvertisementItem[];
+  adBannerKey?: string;
+  adProviderLabel: string;
+  adPlacementName: string;
+  adRewardPts: number;
+  adDailyLimit: number;
+  adViewsToday: number;
+  watchingAd: boolean;
   copiedReferral: boolean;
   onClaimDaily: () => void;
   onPlayGame: (game: GameItem) => void;
   onSelectTab: (tab: TabId) => void;
   onCopyReferral: () => void;
+  onWatchAd: () => void;
   onSignIn: () => void;
-  onToast: (msg: string) => void;
 }
 
 export function HomeView({
@@ -48,14 +53,20 @@ export function HomeView({
   tasks,
   claimedTaskIds,
   announcements,
-  activeAds,
+  adBannerKey,
+  adProviderLabel,
+  adPlacementName,
+  adRewardPts,
+  adDailyLimit,
+  adViewsToday,
+  watchingAd,
   copiedReferral,
   onClaimDaily,
   onPlayGame,
   onSelectTab,
   onCopyReferral,
+  onWatchAd,
   onSignIn,
-  onToast,
 }: HomeViewProps) {
   const balance = profile?.balance ?? 0;
   const usdEstimate = (
@@ -342,42 +353,33 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Active Non-Banner Ad Provider Slot (only shown when configured by Admin) */}
-      {(() => {
-        const promoAd = activeAds.find((ad) => ad.placementType !== 'banner');
-        if (!promoAd) return null;
-        return (
-          <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/20 bg-[#0B172B]/90 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">
-                {promoAd.placementName} · {promoAd.providerName}
-              </p>
-              <p className="truncate text-[11px] text-slate-400">
-                +{promoAd.rewardPerView} PTS / verified view ·{' '}
-                {promoAd.sdkOrSlotId ? `Slot ${promoAd.sdkOrSlotId}` : 'SDK Slot Pending'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onToast(
-                  promoAd.sdkOrSlotId
-                    ? `${promoAd.providerName} (${promoAd.sdkOrSlotId}) requires live Ad SDK postback verification.`
-                    : 'Configure a live Ad Provider SDK Slot ID in Admin Refs & Ads.'
-                )
-              }
-              className="min-h-[34px] shrink-0 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 text-[11px] font-bold text-emerald-300"
-            >
-              {promoAd.placementType === 'rewarded_video' ? 'Watch Ad' : 'Sponsored'}
-            </button>
-          </section>
-        );
-      })()}
+      {/* Interactive Monetag Rewarded Ad Card */}
+      <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-[#0B192E] to-[#0D2138] px-3.5 py-3">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-bold text-white">
+            {adPlacementName} · {adProviderLabel}
+          </p>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-300 tabular-nums">
+            +{adRewardPts} PTS / ad · {adViewsToday}/{adDailyLimit} today
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={watchingAd || adViewsToday >= adDailyLimit}
+          onClick={onWatchAd}
+          className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95 disabled:opacity-50"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          {watchingAd
+            ? 'Loading Ad...'
+            : adViewsToday >= adDailyLimit
+              ? 'Limit Reached'
+              : 'Watch Ad'}
+        </button>
+      </section>
 
-      {/* Live Adsterra 320x50 Banner */}
-      <AdsterraBanner
-        adKey={activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId}
-      />
+      {/* Non-intrusive Adsterra 320x50 Banner */}
+      <AdsterraBanner adKey={adBannerKey} />
     </div>
   );
 }

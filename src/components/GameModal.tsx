@@ -21,16 +21,21 @@ import {
   TapChallengeTemplateGame,
   WordPuzzleTemplateGame,
 } from './BuilderGameTemplates';
-import { AdsterraBanner } from './AdsterraBanner';
+import { showMonetagRewardedAd } from '../lib/monetag';
 import { GameArtwork } from './GameArtwork';
 
 interface GameModalProps {
   game: GameItem | null;
   soundEnabled: boolean;
   previewMode?: boolean;
-  bannerKey?: string;
+  monetagZoneId?: string;
+  telegramUserId?: string;
+  adBonusPts?: number;
+  adViewsRemaining?: number;
+  watchingBonusAd?: boolean;
   onClose: () => void;
   onClaimReward: (game: GameItem, rawScore: number, pointsCandidate: number) => Promise<void> | void;
+  onWatchBonusAd?: () => Promise<void> | void;
 }
 
 type Stage = 'intro' | 'playing' | 'summary';
@@ -39,9 +44,14 @@ export function GameModal({
   game,
   soundEnabled,
   previewMode = false,
-  bannerKey,
+  monetagZoneId,
+  telegramUserId,
+  adBonusPts = 50,
+  adViewsRemaining = 0,
+  watchingBonusAd = false,
   onClose,
   onClaimReward,
+  onWatchBonusAd,
 }: GameModalProps) {
   const [stage, setStage] = useState<Stage>('intro');
   const [rawScore, setRawScore] = useState(0);
@@ -49,6 +59,8 @@ export function GameModal({
   const [summaryNote, setSummaryNote] = useState('');
   const [roundKey, setRoundKey] = useState(0);
   const [claiming, setClaiming] = useState(false);
+  const [adStatusNote, setAdStatusNote] = useState('');
+  const [fallbackReady, setFallbackReady] = useState(false);
 
   useEffect(() => {
     if (game) {
@@ -58,6 +70,8 @@ export function GameModal({
       setSummaryNote('');
       setRoundKey((k) => k + 1);
       setClaiming(false);
+      setAdStatusNote('');
+      setFallbackReady(false);
     }
   }, [game]);
 
@@ -83,6 +97,8 @@ export function GameModal({
     playSound('tap', soundEnabled);
     setRoundKey((k) => k + 1);
     setEarnedPoints(0);
+    setAdStatusNote('');
+    setFallbackReady(false);
     setStage('playing');
   };
 
@@ -92,7 +108,23 @@ export function GameModal({
       return;
     }
     setClaiming(true);
+    setAdStatusNote('');
     try {
+      if (earnedPoints > 0 && !fallbackReady) {
+        const adResult = await showMonetagRewardedAd({
+          zoneId: monetagZoneId,
+          ymid: telegramUserId,
+        });
+        if (!adResult.ok) {
+          if (adResult.reason === 'skipped') {
+            setAdStatusNote(adResult.message || 'Watch the full ad to claim your coins.');
+            return;
+          }
+          setFallbackReady(true);
+          setAdStatusNote('Ad unavailable on this connection. Tap Claim below to collect.');
+          return;
+        }
+      }
       await onClaimReward(game, rawScore, earnedPoints);
     } finally {
       setClaiming(false);
@@ -317,23 +349,45 @@ export function GameModal({
                 </div>
               </div>
 
+              {adStatusNote && (
+                <p className="mb-3 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  {adStatusNote}
+                </p>
+              )}
+
               <div className="flex flex-col gap-2.5">
                 <button
                   type="button"
-                  disabled={claiming}
+                  disabled={claiming || watchingBonusAd}
                   onClick={handleClaim}
                   className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-5 py-3 font-display text-base font-bold text-slate-950 shadow-lg transition-transform active:scale-[0.98] disabled:opacity-50"
                 >
                   {previewMode
                     ? 'Close Preview'
                     : claiming
-                      ? 'Crediting Ledger...'
-                      : `Claim +${earnedPoints} PTS`}
+                      ? 'Loading Ad & Crediting...'
+                      : earnedPoints > 0 && !fallbackReady
+                        ? `Watch Ad & Claim +${earnedPoints} PTS`
+                        : `Claim +${earnedPoints} PTS`}
                 </button>
+                {!previewMode && onWatchBonusAd && adViewsRemaining > 0 && (
+                  <button
+                    type="button"
+                    disabled={claiming || watchingBonusAd}
+                    onClick={() => void onWatchBonusAd()}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/30 bg-amber-500/15 px-5 py-2.5 text-sm font-bold text-amber-300 transition-transform active:scale-[0.98] disabled:opacity-50"
+                  >
+                    <Coins className="h-4 w-4" />
+                    {watchingBonusAd
+                      ? 'Playing Bonus Ad...'
+                      : `Watch Extra Ad (+${adBonusPts} PTS)`}
+                  </button>
+                )}
                 <button
                   type="button"
+                  disabled={claiming || watchingBonusAd}
                   onClick={handleRestart}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/[0.08]"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
                 >
                   <RotateCcw className="h-4 w-4" />
                   Play Again
@@ -342,12 +396,6 @@ export function GameModal({
             </div>
           )}
         </div>
-
-        {!previewMode && (
-          <div className="shrink-0 border-t border-white/[0.06] pt-2">
-            <AdsterraBanner adKey={bannerKey} compact />
-          </div>
-        )}
       </div>
     </div>
   );

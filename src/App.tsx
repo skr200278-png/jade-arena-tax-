@@ -22,6 +22,14 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DEFAULT_SYSTEM_SETTINGS } from './data/defaultTemplates';
 import { auth, googleProvider } from './lib/firebase';
 import {
+  getTodayAdWatchCount,
+  incrementTodayAdWatchCount,
+  initMonetagInAppInterstitial,
+  normalizeMonetagZoneId,
+  preloadMonetagAd,
+  showMonetagRewardedAd,
+} from './lib/monetag';
+import {
   bindTelegramBackButton,
   fetchPublicAppConfig,
   getTelegramWebApp,
@@ -37,6 +45,7 @@ import {
   checkDailyPlayLimit,
   claimDailyCheckin,
   claimReferralBonus,
+  claimRewardedAdBonus,
   claimTaskReward,
   completeGameAndAward,
   ensureUserProfile,
@@ -53,6 +62,7 @@ import {
   subscribeUserReferrals,
   subscribeUserTaskClaims,
   subscribeUserWithdrawals,
+  todayDateString,
   updateSafeUserProfile,
 } from './services/userService';
 import type {
@@ -114,6 +124,8 @@ export default function App() {
   const [confettiKey, setConfettiKey] = useState(0);
   const [copiedReferral, setCopiedReferral] = useState(false);
   const [toast, setToast] = useState<RewardToast | null>(null);
+  const [watchingAd, setWatchingAd] = useState(false);
+  const [adViewsToday, setAdViewsToday] = useState(0);
 
   const [telegramSession, setTelegramSession] = useState<TelegramVerifiedSession | null>(null);
   const [botUsername, setBotUsername] = useState<string | null>(null);
@@ -123,6 +135,7 @@ export default function App() {
   const syncedTgRef = useRef<string | null>(null);
   const signingInRef = useRef(false);
   const autoTgSignInAttemptedRef = useRef(false);
+  const watchingAdRef = useRef(false);
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
@@ -232,6 +245,33 @@ export default function App() {
       for (const u of unsubs) u();
     };
   }, [showRewardToast]);
+
+  const monetagConfig = useMemo(() => {
+    const slot = activeAds.find((ad) => ad.placementType !== 'banner');
+    return {
+      zoneId: normalizeMonetagZoneId(slot?.sdkOrSlotId),
+      providerName: slot?.providerName || 'Monetag',
+      placementName: slot?.placementName || 'Watch Ad & Earn',
+      rewardPerView: slot
+        ? Math.max(1, Math.min(250, Math.round(slot.rewardPerView || 50)))
+        : 50,
+      dailyLimit: slot ? Math.max(1, Math.round(slot.dailyUserLimit || 15)) : 15,
+    };
+  }, [activeAds]);
+
+  useEffect(() => {
+    if (!profile?.uid) {
+      setAdViewsToday(0);
+      return;
+    }
+    setAdViewsToday(getTodayAdWatchCount(profile.uid, todayDateString()));
+  }, [profile?.uid]);
+
+  useEffect(() => {
+    if (isAdminView) return;
+    void preloadMonetagAd(monetagConfig.zoneId);
+    void initMonetagInAppInterstitial(monetagConfig.zoneId);
+  }, [isAdminView, monetagConfig.zoneId]);
 
   // Auth Readiness Gate (+ automatic Telegram Mini App sign-in)
   useEffect(() => {
@@ -457,6 +497,59 @@ export default function App() {
       triggerCelebration(reward, 'Daily Check-In Claimed');
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Daily reward unavailable');
+    }
+  };
+
+  const handleWatchRewardedAd = async () => {
+    if (!profile) {
+      await handleSignIn();
+      return;
+    }
+    if (profile.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return;
+    }
+    if (settings.maintenanceMode && !isAdmin) {
+      showRewardToast(settings.maintenanceMessage);
+      return;
+    }
+    const today = todayDateString();
+    const currentCount = getTodayAdWatchCount(profile.uid, today);
+    if (currentCount >= monetagConfig.dailyLimit) {
+      showRewardToast(
+        `Daily ad limit reached (${currentCount}/${monetagConfig.dailyLimit}). Come back tomorrow!`
+      );
+      return;
+    }
+    if (watchingAdRef.current) return;
+    watchingAdRef.current = true;
+    setWatchingAd(true);
+    playSound('tap', soundEnabled);
+
+    try {
+      const adResult = await showMonetagRewardedAd({
+        zoneId: monetagConfig.zoneId,
+        ymid: profile.telegramId || profile.uid,
+      });
+      if (!adResult.ok) {
+        showRewardToast(adResult.message || 'Ad not completed.');
+        return;
+      }
+      const nextCount = incrementTodayAdWatchCount(profile.uid, today);
+      setAdViewsToday(nextCount);
+      const awarded = await claimRewardedAdBonus({
+        user: profile,
+        rewardPoints: monetagConfig.rewardPerView,
+        providerName: monetagConfig.providerName,
+        zoneId: monetagConfig.zoneId,
+        watchNumber: nextCount,
+      });
+      triggerCelebration(awarded, `${monetagConfig.providerName} Ad Reward`);
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to credit ad reward');
+    } finally {
+      watchingAdRef.current = false;
+      setWatchingAd(false);
     }
   };
 
@@ -723,14 +816,22 @@ export default function App() {
                       tasks={tasks}
                       claimedTaskIds={claimedTaskIds}
                       announcements={announcements}
-                      activeAds={activeAds}
+                      adBannerKey={
+                        activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId
+                      }
+                      adProviderLabel={monetagConfig.providerName}
+                      adPlacementName={monetagConfig.placementName}
+                      adRewardPts={monetagConfig.rewardPerView}
+                      adDailyLimit={monetagConfig.dailyLimit}
+                      adViewsToday={adViewsToday}
+                      watchingAd={watchingAd}
                       copiedReferral={copiedReferral}
                       onClaimDaily={() => void handleClaimDaily()}
                       onPlayGame={(g) => void handlePlayGame(g)}
                       onSelectTab={handleSelectTab}
                       onCopyReferral={handleCopyReferral}
+                      onWatchAd={() => void handleWatchRewardedAd()}
                       onSignIn={() => void handleSignIn()}
-                      onToast={(msg) => showRewardToast(msg)}
                     />
                   )}
 
@@ -804,13 +905,18 @@ export default function App() {
           game={previewGame || activeGame}
           soundEnabled={soundEnabled}
           previewMode={Boolean(previewGame)}
-          bannerKey={activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId}
+          monetagZoneId={monetagConfig.zoneId}
+          telegramUserId={profile?.telegramId || profile?.uid}
+          adBonusPts={monetagConfig.rewardPerView}
+          adViewsRemaining={Math.max(0, monetagConfig.dailyLimit - adViewsToday)}
+          watchingBonusAd={watchingAd}
           onClose={() => {
             setActiveGame(null);
             setActiveSessionId(null);
             setPreviewGame(null);
           }}
           onClaimReward={handleClaimGameReward}
+          onWatchBonusAd={handleWatchRewardedAd}
         />
 
         <ConfettiBurst triggerKey={confettiKey} reducedMotion={reducedMotion} />

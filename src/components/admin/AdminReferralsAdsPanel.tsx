@@ -211,11 +211,14 @@ export function AdminReferralsAdsPanel({
 
           {ads.length === 0 ? (
             <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-5 text-center text-xs text-slate-400">
-              <DollarSign className="mx-auto h-6 w-6 text-slate-500" />
-              <p className="mt-2 font-semibold text-white">No ad providers configured</p>
+              <DollarSign className="mx-auto h-6 w-6 text-emerald-400" />
+              <p className="mt-2 font-semibold text-white">
+                Monetag Default Active (Zone 12465567)
+              </p>
               <p className="mt-1">
-                Configure an ad provider placement to enable rewarded ads. Impressions &amp;
-                revenue remain 0 until verified callbacks arrive from your ad network.
+                Rewarded Interstitial &amp; In-App Interstitial ads are active with default +50
+                PTS / view (15/day). Add a Monetag slot here anytime to customize reward points,
+                daily limits, or Zone ID.
               </p>
             </div>
           ) : (
@@ -404,12 +407,12 @@ export function AdminReferralsAdsPanel({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-slate-300">SDK Block / Slot ID</label>
+              <label className="mb-1 block text-xs text-slate-300">SDK Block / Zone ID</label>
               <input
                 type="text"
                 value={sdkOrSlotId}
                 onChange={(e) => setSdkOrSlotId(e.target.value)}
-                placeholder="block-12345"
+                placeholder="12465567"
                 className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 font-mono text-xs text-white"
               />
             </div>
