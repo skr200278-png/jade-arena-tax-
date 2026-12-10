@@ -28,7 +28,7 @@ export function Header({
   onSignIn,
 }: HeaderProps) {
   return (
-    <header className="relative z-30 flex min-h-[3.5rem] items-center justify-between px-4 pt-[var(--tg-safe-top,env(safe-area-inset-top,0px))]">
+    <header className="relative z-30 flex min-h-[3.5rem] shrink-0 items-center justify-between px-4 pt-[var(--tg-safe-top,env(safe-area-inset-top,0px))]">
       {/* Brand Lockup */}
       <button
         type="button"

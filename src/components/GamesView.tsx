@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { Coins, Gamepad2, Play, Trophy } from 'lucide-react';
 import type { GameCategoryItem, GameItem } from '../types';
+import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
 
 interface GamesViewProps {
   games: GameItem[];
   categories: GameCategoryItem[];
+  bannerKey?: string;
   onPlayGame: (game: GameItem) => void;
 }
 
-export function GamesView({ games, categories, onPlayGame }: GamesViewProps) {
+export function GamesView({ games, categories, bannerKey, onPlayGame }: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const categoryTabs = ['All', ...categories.map((c) => c.name)];
@@ -55,6 +57,8 @@ export function GamesView({ games, categories, onPlayGame }: GamesViewProps) {
           );
         })}
       </div>
+
+      <AdsterraBanner adKey={bannerKey} compact />
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-8 text-center">

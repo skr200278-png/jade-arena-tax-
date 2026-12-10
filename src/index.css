@@ -17,12 +17,12 @@
 
   html,
   body {
-    min-height: var(--tg-viewport-stable-height, 100dvh);
-    overflow-x: hidden;
+    height: var(--tg-viewport-stable-height, 100dvh);
+    overflow: hidden;
     background-color: #060b16;
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: contain;
+    overscroll-behavior: none;
     touch-action: manipulation;
   }
 

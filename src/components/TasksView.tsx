@@ -101,7 +101,19 @@ export function TasksView({
       setBusyId(task.id);
       await onClaimTask(task, proof);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to claim task.');
+      let msg = err instanceof Error ? err.message : 'Unable to claim task.';
+      if (msg.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(msg) as { error?: string };
+          if (parsed.error) msg = parsed.error;
+        } catch {
+          // Keep original message
+        }
+      }
+      if (msg.toLowerCase().includes('missing or insufficient permissions')) {
+        msg = 'Permission denied. Please publish the latest firestore.rules in Firebase Console.';
+      }
+      setErrorMsg(msg);
     } finally {
       setBusyId(null);
     }
@@ -155,7 +167,7 @@ export function TasksView({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300"
+          className="overflow-hidden break-words rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300"
         >
           {errorMsg}
         </div>

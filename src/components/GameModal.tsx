@@ -21,12 +21,14 @@ import {
   TapChallengeTemplateGame,
   WordPuzzleTemplateGame,
 } from './BuilderGameTemplates';
+import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
 
 interface GameModalProps {
   game: GameItem | null;
   soundEnabled: boolean;
   previewMode?: boolean;
+  bannerKey?: string;
   onClose: () => void;
   onClaimReward: (game: GameItem, rawScore: number, pointsCandidate: number) => Promise<void> | void;
 }
@@ -37,6 +39,7 @@ export function GameModal({
   game,
   soundEnabled,
   previewMode = false,
+  bannerKey,
   onClose,
   onClaimReward,
 }: GameModalProps) {
@@ -339,6 +342,12 @@ export function GameModal({
             </div>
           )}
         </div>
+
+        {!previewMode && (
+          <div className="shrink-0 border-t border-white/[0.06] pt-2">
+            <AdsterraBanner adKey={bannerKey} compact />
+          </div>
+        )}
       </div>
     </div>
   );

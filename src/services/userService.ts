@@ -604,8 +604,15 @@ export async function claimTaskReward(
   const newBalance = user.balance + award;
 
   try {
-    const existingClaim = await getDoc(doc(db, 'task_claims', claimId));
-    if (existingClaim.exists()) {
+    const existingClaimSnap = await getDocs(
+      query(
+        collection(db, 'task_claims'),
+        where('userId', '==', user.uid),
+        where('taskId', '==', task.id),
+        limit(1)
+      )
+    );
+    if (!existingClaimSnap.empty) {
       throw new Error('You have already claimed this task.');
     }
 

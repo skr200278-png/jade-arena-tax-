@@ -21,6 +21,7 @@ import type {
   TaskItem,
   UserProfile,
 } from '../types';
+import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
 
 interface HomeViewProps {
@@ -341,33 +342,42 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Active Ad Provider Slot (only shown when configured by Admin; requires verified SDK postback for payouts) */}
-      {activeAds.length > 0 && (
-        <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/20 bg-[#0B172B]/90 px-3.5 py-2.5">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-bold text-white">
-              {activeAds[0].placementName} · {activeAds[0].providerName}
-            </p>
-            <p className="truncate text-[11px] text-slate-400">
-              +{activeAds[0].rewardPerView} PTS / verified view ·{' '}
-              {activeAds[0].sdkOrSlotId ? `Slot ${activeAds[0].sdkOrSlotId}` : 'SDK Slot Pending'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              onToast(
-                activeAds[0].sdkOrSlotId
-                  ? `${activeAds[0].providerName} (${activeAds[0].sdkOrSlotId}) requires live Ad SDK postback verification.`
-                  : 'Configure a live Ad Provider SDK Slot ID in Admin Refs & Ads.'
-              )
-            }
-            className="min-h-[34px] shrink-0 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 text-[11px] font-bold text-emerald-300"
-          >
-            {activeAds[0].placementType === 'rewarded_video' ? 'Watch Ad' : 'Sponsored'}
-          </button>
-        </section>
-      )}
+      {/* Active Non-Banner Ad Provider Slot (only shown when configured by Admin) */}
+      {(() => {
+        const promoAd = activeAds.find((ad) => ad.placementType !== 'banner');
+        if (!promoAd) return null;
+        return (
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/20 bg-[#0B172B]/90 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">
+                {promoAd.placementName} · {promoAd.providerName}
+              </p>
+              <p className="truncate text-[11px] text-slate-400">
+                +{promoAd.rewardPerView} PTS / verified view ·{' '}
+                {promoAd.sdkOrSlotId ? `Slot ${promoAd.sdkOrSlotId}` : 'SDK Slot Pending'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onToast(
+                  promoAd.sdkOrSlotId
+                    ? `${promoAd.providerName} (${promoAd.sdkOrSlotId}) requires live Ad SDK postback verification.`
+                    : 'Configure a live Ad Provider SDK Slot ID in Admin Refs & Ads.'
+                )
+              }
+              className="min-h-[34px] shrink-0 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 text-[11px] font-bold text-emerald-300"
+            >
+              {promoAd.placementType === 'rewarded_video' ? 'Watch Ad' : 'Sponsored'}
+            </button>
+          </section>
+        );
+      })()}
+
+      {/* Live Adsterra 320x50 Banner */}
+      <AdsterraBanner
+        adKey={activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId}
+      />
     </div>
   );
 }

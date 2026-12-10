@@ -28,7 +28,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/[0.08] bg-[#081020]/95 backdrop-blur-xl pb-[var(--tg-safe-bottom,env(safe-area-inset-bottom,0px))]"
+      className="relative z-30 w-full shrink-0 border-t border-white/[0.08] bg-[#081020]/95 pb-[var(--tg-safe-bottom,env(safe-area-inset-bottom,0px))] backdrop-blur-xl"
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1.5">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {

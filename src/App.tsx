@@ -123,6 +123,7 @@ export default function App() {
   const syncedTgRef = useRef<string | null>(null);
   const signingInRef = useRef(false);
   const autoTgSignInAttemptedRef = useRef(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
   useEffect(() => {
@@ -439,6 +440,7 @@ export default function App() {
     triggerTelegramHaptic('tap');
     setShowNotifications(false);
     setActiveTab(tab);
+    mainScrollRef.current?.scrollTo({ top: 0 });
   };
 
   const handleClaimDaily = async () => {
@@ -629,8 +631,8 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
-      <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#060B16] text-slate-100">
-        <div className="relative mx-auto flex min-h-[var(--tg-viewport-stable-height,100dvh)] w-full max-w-lg flex-col bg-gradient-to-b from-[#081020] via-[#070D19] to-[#060B16] sm:border-x sm:border-white/[0.06] sm:shadow-2xl">
+      <div className="h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden bg-[#060B16] text-slate-100">
+        <div className="relative mx-auto flex h-full w-full max-w-lg flex-col overflow-hidden bg-gradient-to-b from-[#081020] via-[#070D19] to-[#060B16] sm:border-x sm:border-white/[0.06] sm:shadow-2xl">
           <Header
             profile={profile}
             settings={settings}
@@ -646,6 +648,7 @@ export default function App() {
               playSound('tap', soundEnabled);
               setShowNotifications(false);
               setIsAdminView((v) => !v);
+              mainScrollRef.current?.scrollTo({ top: 0 });
             }}
             onSelectTab={handleSelectTab}
             onSignIn={() => void handleSignIn()}
@@ -653,7 +656,7 @@ export default function App() {
 
           {/* Suspended / Maintenance Banners */}
           {profile?.status === 'suspended' && (
-            <div className="mx-4 mt-1 flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+            <div className="mx-4 mt-1 flex shrink-0 items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
               <span>
                 Account suspended{profile.suspiciousReason ? `: ${profile.suspiciousReason}` : '.'}
@@ -662,7 +665,7 @@ export default function App() {
           )}
 
           {settings.maintenanceMode && !isAdminView && (
-            <div className="mx-4 mt-1 flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+            <div className="mx-4 mt-1 flex shrink-0 items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
               <Wrench className="h-4 w-4 shrink-0 text-amber-400" />
               <span>{settings.maintenanceMessage}</span>
             </div>
@@ -680,7 +683,7 @@ export default function App() {
                 className="pointer-events-none fixed left-4 right-4 top-16 z-50 mx-auto max-w-md"
               >
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-[#0C1D32]/95 px-4 py-2.5 shadow-xl backdrop-blur-md">
-                  <span className="text-xs font-semibold text-white">{toast.message}</span>
+                  <span className="break-words text-xs font-semibold text-white">{toast.message}</span>
                   {toast.points !== undefined && (
                     <span className="flex shrink-0 items-center gap-1 font-mono text-xs font-bold text-amber-400 tabular-nums">
                       <Coins className="h-3.5 w-3.5" />+{toast.points}
@@ -691,13 +694,10 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Main Screen Viewport */}
+          {/* Dedicated Scrollable Viewport between pinned Header and BottomNav */}
           <main
-            className={`flex-1 pt-1 ${
-              isAdminView
-                ? 'pb-6'
-                : 'pb-[calc(5rem+var(--tg-safe-bottom,env(safe-area-inset-bottom,0px)))]'
-            }`}
+            ref={mainScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pt-1 pb-6"
           >
             {isAdminView && isAdmin && firebaseUser ? (
               <AdminDashboard
@@ -748,6 +748,9 @@ export default function App() {
                     <GamesView
                       games={games}
                       categories={categories}
+                      bannerKey={
+                        activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId
+                      }
                       onPlayGame={(g) => void handlePlayGame(g)}
                     />
                   )}
@@ -801,6 +804,7 @@ export default function App() {
           game={previewGame || activeGame}
           soundEnabled={soundEnabled}
           previewMode={Boolean(previewGame)}
+          bannerKey={activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId}
           onClose={() => {
             setActiveGame(null);
             setActiveSessionId(null);
