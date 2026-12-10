@@ -268,13 +268,13 @@ export function AdminWalletPanel({
             </p>
             <div>
               <label className="mb-1 block text-xs text-slate-300">
-                Payment Reference / Tx Hash *
+                Payment Reference / TrxID / Tx Hash *
               </label>
               <input
                 type="text"
                 value={paymentRef}
                 onChange={(e) => setPaymentRef(e.target.value)}
-                placeholder="tx_0x89f... or TG-STAR-1234"
+                placeholder="TrxID (e.g. BL94X7K2) or tx_0x89f..."
                 className="min-h-[42px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 font-mono text-xs text-white"
               />
             </div>

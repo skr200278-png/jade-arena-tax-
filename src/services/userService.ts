@@ -739,6 +739,17 @@ export async function submitWithdrawalRequest(params: {
     throw new Error('Insufficient balance.');
   }
 
+  let normalizedDestination = destination.trim().slice(0, 160);
+  if (method === 'bKash' || method === 'Nagad') {
+    const compact = normalizedDestination.replace(/[\s\-()]/g, '').replace(/^\+?88/, '');
+    if (!/^01[3-9]\d{8}$/.test(compact)) {
+      throw new Error(`Enter a valid 11-digit ${method} number (e.g. 017XXXXXXXX).`);
+    }
+    normalizedDestination = compact;
+  } else if (normalizedDestination.length < 3) {
+    throw new Error(`Enter a valid ${method} destination.`);
+  }
+
   const feePoints = Math.round((amountPoints * settings.withdrawalFeePct) / 100);
   const netAmountPoints = Math.max(0, amountPoints - feePoints);
   const netUsdValue = Number(
@@ -759,7 +770,7 @@ export async function submitWithdrawalRequest(params: {
       feePoints,
       netAmountPoints,
       netUsdValue,
-      destination: destination.trim().slice(0, 160),
+      destination: normalizedDestination,
       status: 'pending',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

@@ -140,9 +140,54 @@ export function syncTelegramViewportVars(): void {
   }
 }
 
+let legacyCompatibilityInstalled = false;
+
 export function ensureTelegramCloudStorageCompatibility(): void {
+  if (typeof window === 'undefined') return;
   const tg = getTelegramWebApp();
-  if (!tg?.CloudStorage || supportsTelegramVersion(tg, '6.9')) return;
+  if (!tg) return;
+
+  if (!supportsTelegramVersion(tg, '6.1') && !legacyCompatibilityInstalled) {
+    legacyCompatibilityInstalled = true;
+
+    const isLegacyTgNotice = (args: unknown[]): boolean =>
+      typeof args[0] === 'string' &&
+      args[0].startsWith('[Telegram.WebApp]') &&
+      args[0].includes('is not supported in version 6.0');
+
+    const origWarn = console.warn.bind(console);
+    const origError = console.error.bind(console);
+    console.warn = (...args: unknown[]) => {
+      if (isLegacyTgNotice(args)) return;
+      origWarn(...args);
+    };
+    console.error = (...args: unknown[]) => {
+      if (isLegacyTgNotice(args)) return;
+      origError(...args);
+    };
+
+    try {
+      if (tg.BackButton) {
+        tg.BackButton.show = () => {};
+        tg.BackButton.hide = () => {};
+        tg.BackButton.onClick = () => {};
+        tg.BackButton.offClick = () => {};
+      }
+      if (tg.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred = () => {};
+        tg.HapticFeedback.notificationOccurred = () => {};
+        tg.HapticFeedback.selectionChanged = () => {};
+      }
+      tg.setHeaderColor = () => {};
+      tg.setBackgroundColor = () => {};
+      tg.enableClosingConfirmation = () => {};
+      tg.disableClosingConfirmation = () => {};
+    } catch {
+      // Ignore frozen properties
+    }
+  }
+
+  if (!tg.CloudStorage || supportsTelegramVersion(tg, '6.9')) return;
   const cs = tg.CloudStorage;
   const prefix = 'tg_cloud_shim:';
 

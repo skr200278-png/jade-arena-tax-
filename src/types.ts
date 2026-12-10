@@ -143,7 +143,7 @@ export interface PointLedgerItem {
   createdAt?: unknown;
 }
 
-export type WithdrawalMethod = 'TON' | 'USDT' | 'TG Stars';
+export type WithdrawalMethod = 'TON' | 'USDT' | 'TG Stars' | 'bKash' | 'Nagad';
 export type WithdrawalStatus = 'pending' | 'approved' | 'paid' | 'rejected';
 
 export interface WithdrawalRequestItem {

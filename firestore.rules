@@ -261,7 +261,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.userId) &&
         data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 40 &&
-        data.method in ['TON', 'USDT', 'TG Stars'] &&
+        data.method in ['TON', 'USDT', 'TG Stars', 'bKash', 'Nagad'] &&
         data.amountPoints is number && data.amountPoints > 0 &&
         data.feePoints is number && data.feePoints >= 0 &&
         data.netAmountPoints is number && data.netAmountPoints >= 0 &&

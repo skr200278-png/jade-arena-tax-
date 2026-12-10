@@ -33,10 +33,29 @@ interface WalletViewProps {
   onSignIn: () => void;
 }
 
-const METHODS: Array<{ id: WithdrawalMethod; label: string; placeholder: string }> = [
+const BDT_PER_USD = 120;
+
+const METHODS: Array<{
+  id: WithdrawalMethod;
+  label: string;
+  placeholder: string;
+  isMobileWallet?: boolean;
+}> = [
   { id: 'TON', label: 'TON', placeholder: 'UQBx... TON address' },
   { id: 'USDT', label: 'USDT', placeholder: 'T... TRC-20 address' },
   { id: 'TG Stars', label: 'TG Stars', placeholder: '@username' },
+  {
+    id: 'bKash',
+    label: 'bKash',
+    placeholder: '017XXXXXXXX (bKash)',
+    isMobileWallet: true,
+  },
+  {
+    id: 'Nagad',
+    label: 'Nagad',
+    placeholder: '01XXXXXXXXX (Nagad)',
+    isMobileWallet: true,
+  },
 ];
 
 export function WalletView({
@@ -80,6 +99,8 @@ export function WalletView({
   const parsedAmount = Number(amountStr) || 0;
   const feePts = Math.round((parsedAmount * settings.withdrawalFeePct) / 100);
   const netPts = Math.max(0, parsedAmount - feePts);
+  const netUsd = netPts / rate;
+  const netBdt = Math.round(netUsd * BDT_PER_USD);
   const selectedMethod = METHODS.find((m) => m.id === method) ?? METHODS[0];
 
   const handleSubmit = async (e: FormEvent) => {
@@ -99,14 +120,22 @@ export function WalletView({
       setErrorMsg('Insufficient points balance.');
       return;
     }
-    if (destination.trim().length < 3) {
+
+    const trimmedDest = destination.trim();
+    if (selectedMethod.isMobileWallet) {
+      const compactPhone = trimmedDest.replace(/[\s\-()]/g, '').replace(/^\+?88/, '');
+      if (!/^01[3-9]\d{8}$/.test(compactPhone)) {
+        setErrorMsg(`Enter a valid 11-digit ${selectedMethod.label} number (e.g. 017XXXXXXXX).`);
+        return;
+      }
+    } else if (trimmedDest.length < 3) {
       setErrorMsg(`Enter a valid ${selectedMethod.label} destination.`);
       return;
     }
 
     try {
       setSubmitting(true);
-      await onWithdraw(method, Math.floor(parsedAmount), destination.trim());
+      await onWithdraw(method, Math.floor(parsedAmount), trimmedDest);
       setDestination('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Withdrawal failed.');
@@ -217,13 +246,16 @@ export function WalletView({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#081020] p-1">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#081020] p-1 sm:grid-cols-5">
             {METHODS.map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setMethod(m.id)}
-                className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
+                onClick={() => {
+                  setMethod(m.id);
+                  setErrorMsg('');
+                }}
+                className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors ${
                   method === m.id
                     ? 'bg-emerald-500 text-slate-950'
                     : 'text-slate-400 hover:text-white'
@@ -245,10 +277,11 @@ export function WalletView({
               className="col-span-2 min-h-[44px] rounded-xl border border-white/10 bg-[#081020] px-3 font-mono text-sm font-semibold text-white focus:border-emerald-400 focus:outline-none"
             />
             <input
-              type="text"
+              type={selectedMethod.isMobileWallet ? 'tel' : 'text'}
+              inputMode={selectedMethod.isMobileWallet ? 'tel' : 'text'}
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              aria-label="Destination wallet or handle"
+              aria-label="Destination wallet or mobile number"
               placeholder={selectedMethod.placeholder}
               className="col-span-3 min-h-[44px] rounded-xl border border-white/10 bg-[#081020] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
             />
@@ -257,7 +290,8 @@ export function WalletView({
           <div className="flex items-center justify-between font-mono text-[11px] text-slate-400 tabular-nums">
             <span>
               Fee: {feePts} PTS · Net: {netPts.toLocaleString()} PTS ($
-              {(netPts / rate).toFixed(2)})
+              {netUsd.toFixed(2)}
+              {selectedMethod.isMobileWallet ? ` / ≈ ৳${netBdt}` : ''})
             </span>
             <button
               type="button"

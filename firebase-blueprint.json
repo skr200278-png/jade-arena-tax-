@@ -198,7 +198,7 @@
         "id": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "userHandle": { "type": "string", "maxLength": 40 },
-        "method": { "type": "string", "enum": ["TON", "USDT", "TG Stars"] },
+        "method": { "type": "string", "enum": ["TON", "USDT", "TG Stars", "bKash", "Nagad"] },
         "amountPoints": { "type": "number" },
         "feePoints": { "type": "number" },
         "netAmountPoints": { "type": "number" },
