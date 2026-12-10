@@ -72,52 +72,62 @@ export function GamesView({ games, categories, bannerKey, onPlayGame }: GamesVie
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {filtered.map((game) => (
-            <article
-              key={game.id}
-              className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/95 backdrop-blur-md"
-            >
-              <div>
-                <GameArtwork game={game} className="aspect-[4/3] w-full" />
-                <div className="p-3 pb-2">
-                  <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-                    <span className="truncate">{game.category}</span>
-                    <span className="flex shrink-0 items-center gap-1 font-mono tabular-nums">
-                      <Trophy className="h-3 w-3 text-emerald-400" />
-                      {game.playCount || 0}
+          {filtered.map((game, index) => {
+            const isFullSpan = filtered.length % 2 === 1 && index === 0;
+            return (
+              <article
+                key={game.id}
+                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/95 backdrop-blur-md ${
+                  isFullSpan ? 'col-span-2' : ''
+                }`}
+              >
+                <div>
+                  <GameArtwork
+                    game={game}
+                    className={
+                      isFullSpan ? 'aspect-[16/8] w-full' : 'aspect-[4/3] w-full'
+                    }
+                  />
+                  <div className="p-3 pb-2">
+                    <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                      <span className="truncate">{game.category}</span>
+                      <span className="flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                        <Trophy className="h-3 w-3 text-emerald-400" />
+                        {game.playCount || 0}
+                      </span>
+                    </div>
+                    <h2 className="mt-1 truncate font-display text-sm font-bold text-white">
+                      {game.title}
+                    </h2>
+                    <p className="mt-1 line-clamp-2 text-xs leading-snug text-slate-400">
+                      {game.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="px-3 pb-3 pt-1">
+                  <div className="mb-2 flex items-center justify-between font-mono text-xs font-bold text-amber-400 tabular-nums">
+                    <span className="flex items-center gap-1">
+                      <Coins className="h-3.5 w-3.5 shrink-0" />
+                      +{game.maxRewardLimit} PTS
+                    </span>
+                    <span className="font-sans text-[11px] font-medium text-slate-400">
+                      {game.durationLabel || `${game.dailyPlayLimit}/day`}
                     </span>
                   </div>
-                  <h2 className="mt-1 truncate font-display text-sm font-bold text-white">
-                    {game.title}
-                  </h2>
-                  <p className="mt-1 line-clamp-2 text-xs leading-snug text-slate-400">
-                    {game.description}
-                  </p>
-                </div>
-              </div>
 
-              <div className="px-3 pb-3 pt-1">
-                <div className="mb-2 flex items-center justify-between font-mono text-xs font-bold text-amber-400 tabular-nums">
-                  <span className="flex items-center gap-1">
-                    <Coins className="h-3.5 w-3.5 shrink-0" />
-                    +{game.maxRewardLimit} PTS
-                  </span>
-                  <span className="font-sans text-[11px] font-medium text-slate-400">
-                    {game.durationLabel || `${game.dailyPlayLimit}/day`}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onPlayGame(game)}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-2 font-display text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Play Now
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onPlayGame(game)}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-2 font-display text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  Play Now
-                </button>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

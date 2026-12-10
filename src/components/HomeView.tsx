@@ -257,31 +257,61 @@ export function HomeView({
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
-            {displayGames.map((game) => (
-              <div
-                key={game.id}
-                className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 backdrop-blur-md"
-              >
-                <GameArtwork game={game} className="aspect-[4/3] w-full" />
-                <div className="p-2.5">
-                  <h3 className="truncate font-display text-sm font-bold text-white">
-                    {game.title}
-                  </h3>
-                  <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
-                    <Coins className="h-3 w-3 shrink-0" />
-                    <span>+{game.maxRewardLimit} PTS</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onPlayGame(game)}
-                    className="mt-2 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-display text-xs font-bold text-slate-950 transition-transform active:scale-95"
+            {displayGames.map((game, index) => {
+              const isFullSpan = displayGames.length % 2 === 1 && index === 0;
+              return (
+                <div
+                  key={game.id}
+                  className={`group overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 backdrop-blur-md ${
+                    isFullSpan ? 'col-span-2 grid grid-cols-5' : ''
+                  }`}
+                >
+                  <GameArtwork
+                    game={game}
+                    className={
+                      isFullSpan
+                        ? 'col-span-2 h-full min-h-[132px] w-full'
+                        : 'aspect-[4/3] w-full'
+                    }
+                  />
+                  <div
+                    className={
+                      isFullSpan
+                        ? 'col-span-3 flex flex-col justify-between p-3'
+                        : 'p-2.5'
+                    }
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    Play
-                  </button>
+                    <div>
+                      {isFullSpan && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                          {game.category}
+                        </span>
+                      )}
+                      <h3 className="truncate font-display text-sm font-bold text-white">
+                        {game.title}
+                      </h3>
+                      {isFullSpan && (
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-400">
+                          {game.description}
+                        </p>
+                      )}
+                      <div className="mt-1 flex items-center gap-1 font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
+                        <Coins className="h-3 w-3 shrink-0" />
+                        <span>+{game.maxRewardLimit} PTS</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onPlayGame(game)}
+                      className="mt-2 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 font-display text-xs font-bold text-slate-950 transition-transform active:scale-95"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Play
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
