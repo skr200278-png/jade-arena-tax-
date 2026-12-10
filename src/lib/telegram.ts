@@ -24,6 +24,7 @@ interface TelegramWebAppInstance {
   };
   platform?: string;
   version?: string;
+  isVersionAtLeast?: (version: string) => boolean;
   isExpanded?: boolean;
   viewportHeight?: number;
   viewportStableHeight?: number;
@@ -85,7 +86,22 @@ export function getTelegramWebApp(): TelegramWebAppInstance | null {
 
 export function isTelegramEnvironment(): boolean {
   const tg = getTelegramWebApp();
-  return Boolean(tg && (tg.initData || tg.platform && tg.platform !== 'unknown'));
+  return Boolean(tg && (tg.initData || (tg.platform && tg.platform !== 'unknown')));
+}
+
+function supportsTelegramVersion(
+  tg: TelegramWebAppInstance | null,
+  minVersion: string
+): boolean {
+  if (!tg || !isTelegramEnvironment()) return false;
+  if (typeof tg.isVersionAtLeast === 'function') {
+    try {
+      return tg.isVersionAtLeast(minVersion);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function syncTelegramViewportVars(): void {
@@ -115,13 +131,15 @@ export function syncTelegramViewportVars(): void {
 
 export function initTelegramWebApp(): () => void {
   const tg = getTelegramWebApp();
-  if (!tg) return () => {};
+  if (!tg || !isTelegramEnvironment()) return () => {};
 
   try {
     tg.ready?.();
     tg.expand?.();
-    tg.setHeaderColor?.('#081020');
-    tg.setBackgroundColor?.('#060B16');
+    if (supportsTelegramVersion(tg, '6.1')) {
+      tg.setHeaderColor?.('#081020');
+      tg.setBackgroundColor?.('#060B16');
+    }
   } catch {
     // Older Telegram Android WebView versions may ignore optional color calls
   }
@@ -142,7 +160,7 @@ export function initTelegramWebApp(): () => void {
 
 export function setTelegramClosingConfirmation(enabled: boolean): void {
   const tg = getTelegramWebApp();
-  if (!tg) return;
+  if (!supportsTelegramVersion(tg, '6.2') || !tg) return;
   try {
     if (enabled) {
       tg.enableClosingConfirmation?.();
@@ -160,7 +178,7 @@ export function bindTelegramBackButton(
 ): () => void {
   const tg = getTelegramWebApp();
   const bb = tg?.BackButton;
-  if (!bb) return () => {};
+  if (!bb || !supportsTelegramVersion(tg, '6.1')) return () => {};
 
   try {
     if (visible) {
@@ -176,7 +194,9 @@ export function bindTelegramBackButton(
   return () => {
     try {
       bb.offClick(onBack);
-      bb.hide();
+      if (visible) {
+        bb.hide();
+      }
     } catch {
       // Ignore
     }
@@ -186,8 +206,9 @@ export function bindTelegramBackButton(
 export function triggerTelegramHaptic(
   type: 'tap' | 'success' | 'warning' | 'error'
 ): void {
-  const haptic = getTelegramWebApp()?.HapticFeedback;
-  if (!haptic) return;
+  const tg = getTelegramWebApp();
+  const haptic = tg?.HapticFeedback;
+  if (!haptic || !supportsTelegramVersion(tg, '6.1')) return;
   try {
     if (type === 'tap') {
       haptic.impactOccurred('light');

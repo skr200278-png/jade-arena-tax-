@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User as FirebaseUser } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User as FirebaseUser,
+} from 'firebase/auth';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AlertTriangle, Coins, Wrench } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
@@ -113,6 +120,7 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const bootstrappedRef = useRef(false);
   const syncedTgRef = useRef<string | null>(null);
+  const signingInRef = useRef(false);
 
   // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
   useEffect(() => {
@@ -222,6 +230,35 @@ export default function App() {
     };
   }, [showRewardToast]);
 
+  // Resolve pending redirect sign-in result on top-level mobile browsers
+  useEffect(() => {
+    let active = true;
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (active && result?.user) {
+          showRewardToast('Signed in successfully');
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const code = (err as { code?: string })?.code;
+        if (code === 'auth/unauthorized-domain') {
+          showRewardToast(
+            `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+          );
+        } else if (code === 'auth/operation-not-allowed') {
+          showRewardToast(
+            'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.'
+          );
+        } else if (err instanceof Error) {
+          showRewardToast(err.message);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [showRewardToast]);
+
   // Auth Readiness Gate
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -299,6 +336,8 @@ export default function App() {
   }, [profile, telegramSession]);
 
   const handleSignIn = useCallback(async () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
     try {
       playSound('tap', soundEnabled);
       triggerTelegramHaptic('tap');
@@ -306,6 +345,29 @@ export default function App() {
       showRewardToast('Signed in successfully');
     } catch (err) {
       const code = (err as { code?: string })?.code;
+      const isTopLevelBrowser = (() => {
+        try {
+          return window.self === window.top;
+        } catch {
+          return false;
+        }
+      })();
+
+      if (
+        isTopLevelBrowser &&
+        (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMsg =
+            redirectErr instanceof Error ? redirectErr.message : 'Unable to start sign-in.';
+          showRewardToast(redirectMsg);
+          return;
+        }
+      }
+
       let message = err instanceof Error ? err.message : 'Sign-in cancelled.';
       if (code === 'auth/unauthorized-domain') {
         message = `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
@@ -313,8 +375,15 @@ export default function App() {
         message = 'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.';
       } else if (code === 'auth/popup-blocked') {
         message = 'Sign-in popup blocked. Allow popups for this site and try again.';
+      } else if (
+        code === 'auth/cancelled-popup-request' ||
+        code === 'auth/popup-closed-by-user'
+      ) {
+        message = 'Sign-in popup was closed. Please tap Sign In once and complete Google login.';
       }
       showRewardToast(message);
+    } finally {
+      signingInRef.current = false;
     }
   }, [soundEnabled, showRewardToast]);
 

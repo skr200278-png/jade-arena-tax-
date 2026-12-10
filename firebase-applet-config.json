@@ -3,6 +3,7 @@
   "appId": "1:632270076087:web:803a1d8d2b6d7252333532",
   "apiKey": "AIzaSyAi2eN8AQLub3sAgFBSdIBnqVKP6mFUwCE",
   "authDomain": "jadearena-67ab8.firebaseapp.com",
+  "databaseURL": "https://jadearena-67ab8-default-rtdb.firebaseio.com",
   "firestoreDatabaseId": "(default)",
   "storageBucket": "jadearena-67ab8.firebasestorage.app",
   "messagingSenderId": "632270076087",
