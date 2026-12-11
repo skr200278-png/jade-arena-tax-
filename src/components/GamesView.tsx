@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Coins, Gamepad2, Play, Trophy } from 'lucide-react';
-import type { GameCategoryItem, GameItem } from '../types';
+import { Coins, Crosshair, Gamepad2, Play, Trophy } from 'lucide-react';
+import type { CustomMatchItem, GameCategoryItem, GameItem } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
 
@@ -9,6 +9,8 @@ interface GamesViewProps {
   categories: GameCategoryItem[];
   bannerKey?: string;
   adFree?: boolean;
+  nextCustomMatch?: CustomMatchItem;
+  onOpenCustomMatches: () => void;
   onPlayGame: (game: GameItem) => void;
 }
 
@@ -17,6 +19,8 @@ export function GamesView({
   categories,
   bannerKey,
   adFree = false,
+  nextCustomMatch,
+  onOpenCustomMatches,
   onPlayGame,
 }: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -66,6 +70,29 @@ export function GamesView({
       </div>
 
       {!adFree && <AdsterraBanner adKey={bannerKey} compact />}
+
+      <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/15 to-[#0D172B] px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Crosshair className="h-4 w-4 shrink-0 text-amber-300" />
+          <div className="min-w-0">
+            <p className="truncate font-display text-xs font-bold text-white">
+              {nextCustomMatch ? nextCustomMatch.title : 'Free Fire Weekly Custom'}
+            </p>
+            <p className="truncate text-[10px] text-amber-200/90">
+              {nextCustomMatch
+                ? `${nextCustomMatch.mode} · ${nextCustomMatch.scheduledAt}`
+                : 'Solo & Squad Rooms · Weekly Prizes'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenCustomMatches}
+          className="min-h-[34px] shrink-0 rounded-xl bg-amber-400 px-3 text-xs font-bold text-slate-950 active:scale-95"
+        >
+          Open
+        </button>
+      </div>
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-8 text-center">
@@ -119,7 +146,7 @@ export function GamesView({
                       +{game.maxRewardLimit} PTS
                     </span>
                     <span className="font-sans text-[11px] font-medium text-slate-400">
-                      {game.durationLabel || `${game.dailyPlayLimit}/day`}
+                      {game.dailyPlayLimit}/day
                     </span>
                   </div>
 

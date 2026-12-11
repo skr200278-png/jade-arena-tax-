@@ -11,6 +11,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AlertTriangle, Coins, Wrench } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { ConfettiBurst } from './components/ConfettiBurst';
+import { CustomMatchModal } from './components/CustomMatchModal';
 import { GameModal } from './components/GameModal';
 import { GamesView } from './components/GamesView';
 import { Header } from './components/Header';
@@ -20,7 +21,11 @@ import { TasksView } from './components/TasksView';
 import { WalletView } from './components/WalletView';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DEFAULT_SYSTEM_SETTINGS } from './data/defaultTemplates';
-import { setGlobalAdFree } from './lib/adGuard';
+import {
+  getWatchAdCooldownRemainingSec,
+  markWatchAdCompleted,
+  setGlobalAdFree,
+} from './lib/adGuard';
 import { DEFAULT_ADSGRAM_BLOCK_ID } from './lib/adsgram';
 import { auth, googleProvider } from './lib/firebase';
 import {
@@ -59,9 +64,11 @@ import {
   subscribeActiveAds,
   subscribeActiveAnnouncements,
   subscribeActiveCategories,
+  subscribeActiveCustomMatches,
   subscribeActiveTasks,
   subscribeEnabledGames,
   subscribeSystemSettings,
+  subscribeUserCustomMatchEntries,
   subscribeUserLedger,
   subscribeUserProfile,
   subscribeUserReferrals,
@@ -73,6 +80,8 @@ import {
 import type {
   AdvertisementItem,
   AnnouncementItem,
+  CustomMatchEntryItem,
+  CustomMatchItem,
   GameCategoryItem,
   GameItem,
   PointLedgerItem,
@@ -118,8 +127,11 @@ export default function App() {
   const [referrals, setReferrals] = useState<ReferralItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [activeAds, setActiveAds] = useState<AdvertisementItem[]>([]);
+  const [customMatches, setCustomMatches] = useState<CustomMatchItem[]>([]);
+  const [customEntries, setCustomEntries] = useState<CustomMatchEntryItem[]>([]);
 
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showCustomMatches, setShowCustomMatches] = useState(false);
   const [activeGame, setActiveGame] = useState<GameItem | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [previewGame, setPreviewGame] = useState<GameItem | null>(null);
@@ -131,6 +143,7 @@ export default function App() {
   const [toast, setToast] = useState<RewardToast | null>(null);
   const [watchingAd, setWatchingAd] = useState(false);
   const [adViewsToday, setAdViewsToday] = useState(0);
+  const [adCooldownSec, setAdCooldownSec] = useState(0);
 
   const [telegramSession, setTelegramSession] = useState<TelegramVerifiedSession | null>(null);
   const [botUsername, setBotUsername] = useState<string | null>(null);
@@ -200,13 +213,18 @@ export default function App() {
         setPreviewGame(null);
       });
     }
+    if (showCustomMatches) {
+      return bindTelegramBackButton(true, () => {
+        setShowCustomMatches(false);
+      });
+    }
     if (isAdminView) {
       return bindTelegramBackButton(true, () => {
         setIsAdminView(false);
       });
     }
     return bindTelegramBackButton(false, () => {});
-  }, [previewGame, activeGame, isAdminView]);
+  }, [previewGame, activeGame, showCustomMatches, isAdminView]);
 
   const showRewardToast = useCallback((message: string, points?: number) => {
     if (toastTimerRef.current) {
@@ -245,6 +263,7 @@ export default function App() {
       subscribeSystemSettings(setSettings, onRulesError),
       subscribeActiveAnnouncements(setAnnouncements, onRulesError),
       subscribeActiveAds(setActiveAds, onRulesError),
+      subscribeActiveCustomMatches(setCustomMatches),
     ];
     return () => {
       for (const u of unsubs) u();
@@ -264,7 +283,7 @@ export default function App() {
       rewardPerView: slot
         ? Math.max(1, Math.min(250, Math.round(slot.rewardPerView || 50)))
         : 50,
-      dailyLimit: slot ? Math.max(1, Math.round(slot.dailyUserLimit || 15)) : 15,
+      dailyLimit: slot ? Math.max(1, Math.min(20, Math.round(slot.dailyUserLimit || 5))) : 5,
     };
   }, [activeAds]);
 
@@ -281,10 +300,20 @@ export default function App() {
   useEffect(() => {
     if (!profile?.uid) {
       setAdViewsToday(0);
+      setAdCooldownSec(0);
       return;
     }
     setAdViewsToday(getTodayAdWatchCount(profile.uid, todayDateString()));
+    setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
   }, [profile?.uid]);
+
+  useEffect(() => {
+    if (!profile?.uid || adCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [profile?.uid, adCooldownSec]);
 
   useEffect(() => {
     setGlobalAdFree(isAdmin);
@@ -310,6 +339,7 @@ export default function App() {
         setLedger([]);
         setWithdrawals([]);
         setReferrals([]);
+        setCustomEntries([]);
 
         if (isTelegramEnvironment() && !autoTgSignInAttemptedRef.current) {
           autoTgSignInAttemptedRef.current = true;
@@ -390,6 +420,7 @@ export default function App() {
       subscribeUserLedger(uid, setLedger),
       subscribeUserWithdrawals(uid, setWithdrawals),
       subscribeUserReferrals(uid, setReferrals),
+      subscribeUserCustomMatchEntries(uid, setCustomEntries),
     ];
     return () => {
       for (const u of unsubs) u();
@@ -553,6 +584,12 @@ export default function App() {
       );
       return;
     }
+    const cooldownRemaining = getWatchAdCooldownRemainingSec(profile.uid);
+    if (cooldownRemaining > 0) {
+      setAdCooldownSec(cooldownRemaining);
+      showRewardToast(`Please wait ${cooldownRemaining}s before watching the next ad.`);
+      return;
+    }
     if (watchingAdRef.current) return;
     watchingAdRef.current = true;
     setWatchingAd(true);
@@ -569,6 +606,8 @@ export default function App() {
       }
       const nextCount = incrementTodayAdWatchCount(profile.uid, today);
       setAdViewsToday(nextCount);
+      markWatchAdCompleted(profile.uid);
+      setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
       const awarded = await claimRewardedAdBonus({
         user: profile,
         rewardPoints: monetagConfig.rewardPerView,
@@ -763,6 +802,13 @@ export default function App() {
     ).length;
   }, [tasks, claimedTaskIds]);
 
+  const nextCustomMatch = useMemo(
+    () =>
+      customMatches.find((m) => m.status === 'live' || m.status === 'open') ||
+      customMatches[0],
+    [customMatches]
+  );
+
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
       <div className="h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden bg-[#060B16] text-slate-100">
@@ -865,12 +911,19 @@ export default function App() {
                       adRewardPts={monetagConfig.rewardPerView}
                       adDailyLimit={monetagConfig.dailyLimit}
                       adViewsToday={adViewsToday}
+                      adCooldownSec={adCooldownSec}
                       watchingAd={watchingAd}
                       adFree={isAdmin}
                       copiedReferral={copiedReferral}
+                      customMatchesCount={customMatches.length}
+                      nextCustomMatch={nextCustomMatch}
                       onClaimDaily={() => void handleClaimDaily()}
                       onPlayGame={(g) => void handlePlayGame(g)}
                       onSelectTab={handleSelectTab}
+                      onOpenCustomMatches={() => {
+                        playSound('tap', soundEnabled);
+                        setShowCustomMatches(true);
+                      }}
                       onCopyReferral={handleCopyReferral}
                       onWatchAd={() => void handleWatchRewardedAd()}
                       onSignIn={() => void handleSignIn()}
@@ -899,6 +952,11 @@ export default function App() {
                         activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId
                       }
                       adFree={isAdmin}
+                      nextCustomMatch={nextCustomMatch}
+                      onOpenCustomMatches={() => {
+                        playSound('tap', soundEnabled);
+                        setShowCustomMatches(true);
+                      }}
                       onPlayGame={(g) => void handlePlayGame(g)}
                     />
                   )}
@@ -967,6 +1025,26 @@ export default function App() {
           onClaimReward={handleClaimGameReward}
           onWatchBonusAd={handleWatchRewardedAd}
         />
+
+        {showCustomMatches && (
+          <CustomMatchModal
+            profile={profile}
+            matches={customMatches}
+            entries={customEntries}
+            adFree={isAdmin}
+            adsGramBlockId={adsGramBlockId}
+            monetagZoneId={monetagConfig.zoneId}
+            onClose={() => setShowCustomMatches(false)}
+            onSignIn={() => void handleSignIn()}
+            onToast={(msg, pts) => {
+              if (pts !== undefined && pts > 0) {
+                triggerCelebration(pts, msg);
+              } else {
+                showRewardToast(msg);
+              }
+            }}
+          />
+        )}
 
         <ConfettiBurst triggerKey={confettiKey} reducedMotion={reducedMotion} />
       </div>

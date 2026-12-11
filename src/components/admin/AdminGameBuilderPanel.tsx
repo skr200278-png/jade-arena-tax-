@@ -110,7 +110,7 @@ export function AdminGameBuilderPanel({
     rewardPoints: Math.max(10, Number(rewardPoints) || selected.defaultReward),
     minScore: selected.defaultMinScore,
     maxRewardLimit: Math.max(10, Number(maxRewardLimit) || selected.defaultMaxReward),
-    dailyPlayLimit: 10,
+    dailyPlayLimit: 3,
     durationLabel: selected.defaultDurationLabel,
     featured,
     enabled: true,

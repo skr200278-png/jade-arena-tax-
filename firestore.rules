@@ -232,7 +232,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.userId) &&
         data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 40 &&
-        data.type in ['game', 'task', 'daily', 'referral', 'withdrawal', 'admin_credit', 'admin_debit'] &&
+        data.type in ['game', 'task', 'daily', 'referral', 'withdrawal', 'admin_credit', 'admin_debit', 'custom_entry', 'custom_prize'] &&
         data.amount is number && data.amount >= -1000000 && data.amount <= 1000000 &&
         data.balanceAfter is number && data.balanceAfter >= 0 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
@@ -352,6 +352,65 @@ service cloud.firestore {
         data.adminTelegramIds is list && data.adminTelegramIds.size() <= 20 &&
         data.taskCategories is list && data.taskCategories.size() <= 12 &&
         isValidId(data.updatedBy);
+    }
+
+    function isValidCustomMatch(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'mode', 'mapName', 'scheduledAt', 'entryFeePts',
+          'prizePoolPts', 'prizeSummary', 'maxSlots', 'registeredCount',
+          'status', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'mode', 'mapName', 'scheduledAt', 'entryFeePts',
+          'prizePoolPts', 'prizeSummary', 'maxSlots', 'registeredCount',
+          'rulesNote', 'winnerSummary', 'status', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.mode in ['Solo', 'Squad'] &&
+        data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
+        data.scheduledAt is string && data.scheduledAt.size() >= 2 && data.scheduledAt.size() <= 60 &&
+        data.entryFeePts is number && data.entryFeePts >= 0 && data.entryFeePts <= 5000 &&
+        data.prizePoolPts is number && data.prizePoolPts >= 0 && data.prizePoolPts <= 50000 &&
+        data.prizeSummary is string && data.prizeSummary.size() >= 1 && data.prizeSummary.size() <= 200 &&
+        data.maxSlots is number && data.maxSlots >= 2 && data.maxSlots <= 100 &&
+        data.registeredCount is number && data.registeredCount >= 0 &&
+        (!('rulesNote' in data) || (data.rulesNote is string && data.rulesNote.size() <= 300)) &&
+        (!('winnerSummary' in data) || (data.winnerSummary is string && data.winnerSummary.size() <= 300)) &&
+        data.status in ['open', 'locked', 'live', 'completed'] &&
+        data.active is bool;
+    }
+
+    function isValidCustomMatchSecret(data, matchId) {
+      return data.keys().hasAll(['matchId', 'roomId', 'roomPassword', 'updatedAt']) &&
+        data.keys().hasOnly(['matchId', 'roomId', 'roomPassword', 'updatedAt']) &&
+        isValidId(data.matchId) &&
+        data.matchId == matchId &&
+        data.roomId is string && data.roomId.size() <= 40 &&
+        data.roomPassword is string && data.roomPassword.size() <= 40;
+    }
+
+    function isValidCustomMatchEntry(data) {
+      return data.keys().hasAll([
+          'id', 'matchId', 'userId', 'userHandle', 'mode',
+          'ffUid', 'ffName', 'entryFeePaid', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'matchId', 'userId', 'userHandle', 'mode', 'ffUid', 'ffName',
+          'squadName', 'squadMembers', 'entryFeePaid', 'prizeAwarded', 'status', 'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 260 &&
+        isValidId(data.matchId) &&
+        isValidId(data.userId) &&
+        data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 40 &&
+        data.mode in ['Solo', 'Squad'] &&
+        data.ffUid is string && data.ffUid.size() >= 3 && data.ffUid.size() <= 32 &&
+        data.ffName is string && data.ffName.size() >= 2 && data.ffName.size() <= 50 &&
+        (!('squadName' in data) || (data.squadName is string && data.squadName.size() <= 50)) &&
+        (!('squadMembers' in data) || (data.squadMembers is string && data.squadMembers.size() <= 240)) &&
+        data.entryFeePaid is number && data.entryFeePaid >= 0 && data.entryFeePaid <= 5000 &&
+        (!('prizeAwarded' in data) || (data.prizeAwarded is number && data.prizeAwarded >= 0 && data.prizeAwarded <= 10000)) &&
+        data.status in ['registered', 'winner', 'disqualified'];
     }
 
     // Collection Rules
@@ -550,9 +609,19 @@ service cloud.firestore {
           (
             incoming().userId == request.auth.uid &&
             incoming().actorId == request.auth.uid &&
-            incoming().type in ['game', 'task', 'daily', 'referral', 'withdrawal'] &&
+            incoming().type in ['game', 'task', 'daily', 'referral', 'withdrawal', 'custom_entry'] &&
             incoming().amount <= 1000 &&
             (incoming().type != 'withdrawal' || incoming().amount < 0) &&
+            (incoming().type != 'custom_entry' || (
+              incoming().amount < 0 &&
+              'referenceId' in incoming() &&
+              incoming().referenceId is string &&
+              incoming().referenceId.size() >= 3 &&
+              incoming().referenceId.size() <= 260 &&
+              existsAfter(/databases/$(database)/documents/custom_match_entries/$(incoming().referenceId)) &&
+              getAfter(/databases/$(database)/documents/custom_match_entries/$(incoming().referenceId)).data.userId == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/custom_match_entries/$(incoming().referenceId)).data.entryFeePaid == -incoming().amount
+            )) &&
             (incoming().type != 'task' || ('referenceId' in incoming() && incoming().referenceId is string && incoming().referenceId.size() >= 3 && incoming().referenceId.size() <= 260 && existsAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)) && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.status == 'claimed' && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.userId == request.auth.uid && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.rewardPoints == incoming().amount)) &&
             (incoming().type != 'game' || ('referenceId' in incoming() && isValidId(incoming().referenceId) && existsAfter(/databases/$(database)/documents/game_scores/$(incoming().referenceId)))) &&
             (incoming().type != 'referral' || (
@@ -654,6 +723,59 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(settingId) && isValidSystemSettings(incoming()) && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /custom_matches/{matchId} {
+      allow get: if isValidId(matchId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(matchId) && isValidCustomMatch(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(matchId) && isValidCustomMatch(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isSignedIn() &&
+            existing().active == true &&
+            existing().status == 'open' &&
+            existing().registeredCount < existing().maxSlots &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt']) &&
+            incoming().registeredCount == existing().registeredCount + 1 &&
+            existsAfter(/databases/$(database)/documents/custom_match_entries/$(matchId + '_' + request.auth.uid))
+          )
+        );
+      allow delete: if isAdmin() && isValidId(matchId);
+
+      match /secrets/{docId} {
+        allow get: if isValidId(matchId) && docId == 'room' && isSignedIn() && (
+          isAdmin() ||
+          exists(/databases/$(database)/documents/custom_match_entries/$(matchId + '_' + request.auth.uid))
+        );
+        allow list: if isAdmin();
+        allow create, update: if isAdmin() && isValidId(matchId) && docId == 'room' &&
+          isValidCustomMatchSecret(incoming(), matchId) && incoming().updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(matchId);
+      }
+    }
+
+    match /custom_match_entries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(entryId) && isValidCustomMatchEntry(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        entryId == (incoming().matchId + '_' + request.auth.uid) &&
+        incoming().status == 'registered' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/custom_matches/$(incoming().matchId)) &&
+        get(/databases/$(database)/documents/custom_matches/$(incoming().matchId)).data.active == true &&
+        get(/databases/$(database)/documents/custom_matches/$(incoming().matchId)).data.status == 'open' &&
+        incoming().entryFeePaid == get(/databases/$(database)/documents/custom_matches/$(incoming().matchId)).data.entryFeePts;
+      allow update: if isAdmin() && isValidId(entryId) && isValidCustomMatchEntry(incoming()) &&
+        incoming().matchId == existing().matchId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(entryId);
     }
   }
 }

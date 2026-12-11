@@ -167,7 +167,7 @@
         "id": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "userHandle": { "type": "string", "maxLength": 40 },
-        "type": { "type": "string", "enum": ["game", "task", "daily", "referral", "withdrawal", "admin_credit", "admin_debit"] },
+        "type": { "type": "string", "enum": ["game", "task", "daily", "referral", "withdrawal", "admin_credit", "admin_debit", "custom_entry", "custom_prize"] },
         "amount": { "type": "number" },
         "balanceAfter": { "type": "number" },
         "title": { "type": "string", "maxLength": 120 },
@@ -282,6 +282,59 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["appName", "maintenanceMode", "maintenanceMessage", "dailyCheckinBase", "referralBonusPoints", "conversionRatePtsPerUsd", "minWithdrawalPts", "withdrawalFeePct"]
+    },
+    "CustomMatch": {
+      "title": "CustomMatch",
+      "description": "Weekly manual Free Fire Custom Match (Solo or Squad) managed by Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 100 },
+        "mode": { "type": "string", "enum": ["Solo", "Squad"] },
+        "mapName": { "type": "string", "maxLength": 40 },
+        "scheduledAt": { "type": "string", "maxLength": 60 },
+        "entryFeePts": { "type": "number" },
+        "prizePoolPts": { "type": "number" },
+        "prizeSummary": { "type": "string", "maxLength": 200 },
+        "maxSlots": { "type": "number" },
+        "registeredCount": { "type": "number" },
+        "rulesNote": { "type": "string", "maxLength": 300 },
+        "winnerSummary": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["open", "locked", "live", "completed"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "title", "mode", "mapName", "scheduledAt", "entryFeePts", "prizePoolPts", "prizeSummary", "maxSlots", "registeredCount", "status", "active"]
+    },
+    "CustomMatchSecret": {
+      "title": "CustomMatchSecret",
+      "description": "Room ID and Password accessible only to registered players and admins.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 40 },
+        "roomPassword": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["matchId", "roomId", "roomPassword"]
+    },
+    "CustomMatchEntry": {
+      "title": "CustomMatchEntry",
+      "description": "Player registration record for a weekly Free Fire Custom Match.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userHandle": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "enum": ["Solo", "Squad"] },
+        "ffUid": { "type": "string", "maxLength": 32 },
+        "ffName": { "type": "string", "maxLength": 50 },
+        "squadName": { "type": "string", "maxLength": 50 },
+        "squadMembers": { "type": "string", "maxLength": 240 },
+        "entryFeePaid": { "type": "number" },
+        "prizeAwarded": { "type": "number" },
+        "status": { "type": "string", "enum": ["registered", "winner", "disqualified"] }
+      },
+      "required": ["id", "matchId", "userId", "userHandle", "mode", "ffUid", "ffName", "entryFeePaid", "status"]
     }
   },
   "firestore": {
@@ -300,6 +353,9 @@
     "/advertisements/{adId}": { "schema": { "$ref": "#/entities/Advertisement" }, "description": "Ad placements & verified metrics" },
     "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Platform announcements" },
     "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit trail" },
-    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global platform configuration" }
+    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global platform configuration" },
+    "/custom_matches/{matchId}": { "schema": { "$ref": "#/entities/CustomMatch" }, "description": "Weekly manual Free Fire custom matches" },
+    "/custom_matches/{matchId}/secrets/{docId}": { "schema": { "$ref": "#/entities/CustomMatchSecret" }, "description": "Gated room ID & password for registered players" },
+    "/custom_match_entries/{entryId}": { "schema": { "$ref": "#/entities/CustomMatchEntry" }, "description": "Player Solo/Squad registrations for custom matches" }
   }
 }

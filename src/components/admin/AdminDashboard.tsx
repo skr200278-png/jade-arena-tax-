@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   CheckSquare,
+  Crosshair,
   Database,
   Gamepad2,
   Megaphone,
@@ -19,6 +20,7 @@ import {
   listAdvertisementsForAdmin,
   listAllAnnouncementsForAdmin,
   listAllCategoriesForAdmin,
+  listAllCustomMatchesForAdmin,
   listAllGamesForAdmin,
   listAllLedgerForAdmin,
   listAllReferralsForAdmin,
@@ -33,6 +35,7 @@ import type {
   AdminRecord,
   AdvertisementItem,
   AnnouncementItem,
+  CustomMatchItem,
   GameCategoryItem,
   GameItem,
   PointLedgerItem,
@@ -44,6 +47,7 @@ import type {
   WithdrawalRequestItem,
 } from '../../types';
 import { AdminAnalyticsPanel } from './AdminAnalyticsPanel';
+import { AdminCustomMatchesPanel } from './AdminCustomMatchesPanel';
 import { AdminGameBuilderPanel } from './AdminGameBuilderPanel';
 import { AdminGamesPanel } from './AdminGamesPanel';
 import { AdminReferralsAdsPanel } from './AdminReferralsAdsPanel';
@@ -56,6 +60,7 @@ type AdminTabId =
   | 'analytics'
   | 'games'
   | 'builder'
+  | 'custom'
   | 'tasks'
   | 'users'
   | 'wallet'
@@ -73,6 +78,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; icon: typeof BarChart3 
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'games', label: 'Games', icon: Gamepad2 },
   { id: 'builder', label: 'Builder', icon: Wand2 },
+  { id: 'custom', label: 'FF Custom', icon: Crosshair },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'wallet', label: 'Wallet', icon: Wallet },
@@ -103,6 +109,7 @@ export function AdminDashboard({
   const [ads, setAds] = useState<AdvertisementItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
+  const [customMatches, setCustomMatches] = useState<CustomMatchItem[]>([]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -121,6 +128,7 @@ export function AdminDashboard({
         annList,
         adminList,
         claimList,
+        customMatchList,
       ] = await Promise.all([
         fetchAdminAnalytics(),
         listAdminLogs(),
@@ -135,6 +143,7 @@ export function AdminDashboard({
         listAllAnnouncementsForAdmin(),
         listAdminsForAdmin(),
         listTaskClaimsForAdmin(),
+        listAllCustomMatchesForAdmin(),
       ]);
       setAnalytics(summary);
       setLogs(logList);
@@ -149,6 +158,7 @@ export function AdminDashboard({
       setAnnouncements(annList);
       setAdmins(adminList);
       setTaskClaims(claimList);
+      setCustomMatches(customMatchList);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load admin dashboard data');
     } finally {
@@ -251,6 +261,15 @@ export function AdminDashboard({
           adminUser={adminUser}
           onPreviewGame={onPreviewGame}
           onPublished={loadAll}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'custom' && (
+        <AdminCustomMatchesPanel
+          matches={customMatches}
+          adminUser={adminUser}
+          onRefresh={loadAll}
           onToast={onToast}
         />
       )}

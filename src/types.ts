@@ -136,7 +136,9 @@ export type LedgerType =
   | 'referral'
   | 'withdrawal'
   | 'admin_credit'
-  | 'admin_debit';
+  | 'admin_debit'
+  | 'custom_entry'
+  | 'custom_prize';
 
 export interface PointLedgerItem {
   id: string;
@@ -297,4 +299,49 @@ export interface TelegramVerifiedSession {
   sessionToken?: string;
   expiresAt?: number;
   error?: string;
+}
+
+export type CustomMatchMode = 'Solo' | 'Squad';
+export type CustomMatchStatus = 'open' | 'locked' | 'live' | 'completed';
+
+export interface CustomMatchItem {
+  id: string;
+  title: string;
+  mode: CustomMatchMode;
+  mapName: string;
+  scheduledAt: string;
+  entryFeePts: number;
+  prizePoolPts: number;
+  prizeSummary: string;
+  maxSlots: number;
+  registeredCount: number;
+  rulesNote?: string;
+  winnerSummary?: string;
+  status: CustomMatchStatus;
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CustomMatchSecret {
+  matchId: string;
+  roomId: string;
+  roomPassword: string;
+  updatedAt?: unknown;
+}
+
+export interface CustomMatchEntryItem {
+  id: string;
+  matchId: string;
+  userId: string;
+  userHandle: string;
+  mode: CustomMatchMode;
+  ffUid: string;
+  ffName: string;
+  squadName?: string;
+  squadMembers?: string;
+  entryFeePaid: number;
+  prizeAwarded?: number;
+  status: 'registered' | 'winner' | 'disqualified';
+  createdAt?: unknown;
 }

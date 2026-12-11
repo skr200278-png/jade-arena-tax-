@@ -3,6 +3,7 @@ import {
   Check,
   Coins,
   Copy,
+  Crosshair,
   Flame,
   Gift,
   LogIn,
@@ -14,6 +15,7 @@ import {
 import { todayDateString } from '../services/userService';
 import type {
   AnnouncementItem,
+  CustomMatchItem,
   GameItem,
   SystemSettings,
   TabId,
@@ -36,12 +38,16 @@ interface HomeViewProps {
   adRewardPts: number;
   adDailyLimit: number;
   adViewsToday: number;
+  adCooldownSec?: number;
   watchingAd: boolean;
   adFree?: boolean;
   copiedReferral: boolean;
+  customMatchesCount?: number;
+  nextCustomMatch?: CustomMatchItem;
   onClaimDaily: () => void;
   onPlayGame: (game: GameItem) => void;
   onSelectTab: (tab: TabId) => void;
+  onOpenCustomMatches: () => void;
   onCopyReferral: () => void;
   onWatchAd: () => void;
   onSignIn: () => void;
@@ -60,12 +66,16 @@ export function HomeView({
   adRewardPts,
   adDailyLimit,
   adViewsToday,
+  adCooldownSec = 0,
   watchingAd,
   adFree = false,
   copiedReferral,
+  customMatchesCount = 0,
+  nextCustomMatch,
   onClaimDaily,
   onPlayGame,
   onSelectTab,
+  onOpenCustomMatches,
   onCopyReferral,
   onWatchAd,
   onSignIn,
@@ -237,6 +247,32 @@ export function HomeView({
         </div>
       </section>
 
+      {/* Weekly Free Fire Custom Match Spotlight */}
+      <section className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/15 via-[#0D172B] to-emerald-500/10 px-3.5 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/20">
+            <Crosshair className="h-5 w-5 text-amber-300" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-display text-xs font-bold text-white">
+              {nextCustomMatch ? nextCustomMatch.title : 'Free Fire Weekly Custom'}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-amber-200/90">
+              {nextCustomMatch
+                ? `${nextCustomMatch.mode} · ${nextCustomMatch.registeredCount}/${nextCustomMatch.maxSlots} slots · Pool ${nextCustomMatch.prizePoolPts} PTS`
+                : `${customMatchesCount > 0 ? `${customMatchesCount} active` : 'Solo & Squad weekly room'} · Tap to view`}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenCustomMatches}
+          className="flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-bold text-slate-950 active:scale-95"
+        >
+          {nextCustomMatch ? 'Join Room' : 'Custom'}
+        </button>
+      </section>
+
       {/* Featured Games */}
       <section>
         <div className="mb-2 flex items-center justify-between">
@@ -395,11 +431,14 @@ export function HomeView({
               </p>
               <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-300 tabular-nums">
                 +{adRewardPts} PTS / ad · {adViewsToday}/{adDailyLimit} today
+                {adCooldownSec > 0 && adViewsToday < adDailyLimit
+                  ? ` · Next in ${adCooldownSec}s`
+                  : ''}
               </p>
             </div>
             <button
               type="button"
-              disabled={watchingAd || adViewsToday >= adDailyLimit}
+              disabled={watchingAd || adViewsToday >= adDailyLimit || adCooldownSec > 0}
               onClick={onWatchAd}
               className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95 disabled:opacity-50"
             >
@@ -408,7 +447,9 @@ export function HomeView({
                 ? 'Loading Ad...'
                 : adViewsToday >= adDailyLimit
                   ? 'Limit Reached'
-                  : 'Watch Ad'}
+                  : adCooldownSec > 0
+                    ? `Wait ${adCooldownSec}s`
+                    : 'Watch Ad'}
             </button>
           </section>
 

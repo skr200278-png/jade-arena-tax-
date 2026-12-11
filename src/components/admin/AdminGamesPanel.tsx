@@ -17,6 +17,7 @@ import {
   deleteGameAsAdmin,
   publishNewLevelUpGamesIfNeeded,
   saveGameAsAdmin,
+  setAllGamesDailyLimitAsAdmin,
   toggleGameFieldAsAdmin,
 } from '../../services/adminService';
 import type {
@@ -82,7 +83,7 @@ export function AdminGamesPanel({
   const [rewardPoints, setRewardPoints] = useState('200');
   const [minScore, setMinScore] = useState('1');
   const [maxRewardLimit, setMaxRewardLimit] = useState('350');
-  const [dailyPlayLimit, setDailyPlayLimit] = useState('10');
+  const [dailyPlayLimit, setDailyPlayLimit] = useState('3');
   const [durationLabel, setDurationLabel] = useState('15s');
   const [featured, setFeatured] = useState(false);
   const [enabled, setEnabled] = useState(true);
@@ -102,7 +103,7 @@ export function AdminGamesPanel({
     setRewardPoints('200');
     setMinScore('1');
     setMaxRewardLimit('350');
-    setDailyPlayLimit('10');
+    setDailyPlayLimit('3');
     setDurationLabel('15s');
     setFeatured(false);
     setEnabled(true);
@@ -217,6 +218,25 @@ export function AdminGamesPanel({
       g.category.toLowerCase().includes(search.toLowerCase())
   );
 
+  const [updatingLimits, setUpdatingLimits] = useState(false);
+
+  const handleSetAllDailyLimit = async () => {
+    setUpdatingLimits(true);
+    try {
+      const updated = await setAllGamesDailyLimitAsAdmin(3, adminUser);
+      await onRefresh();
+      onToast(
+        updated > 0
+          ? `Set 3 plays/day limit across ${updated} game(s)!`
+          : 'All games are already limited to 3 plays/day!'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update game limits.');
+    } finally {
+      setUpdatingLimits(false);
+    }
+  };
+
   const handlePublishLevelUpPack = async () => {
     setPublishingPack(true);
     try {
@@ -248,16 +268,24 @@ export function AdminGamesPanel({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={updatingLimits}
+            onClick={() => void handleSetAllDailyLimit()}
+            className="flex min-h-[38px] items-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-300 active:scale-95 disabled:opacity-50"
+          >
+            {updatingLimits ? 'Updating...' : 'All Games 3/Day'}
+          </button>
+          <button
+            type="button"
             disabled={publishingPack}
             onClick={() => void handlePublishLevelUpPack()}
-            className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 text-xs font-bold text-amber-300 active:scale-95 disabled:opacity-50"
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 text-xs font-bold text-amber-300 active:scale-95 disabled:opacity-50"
           >
             {publishingPack ? 'Publishing...' : 'Publish 4 Level-Up Games'}
           </button>
           <button
             type="button"
             onClick={openNew}
-            className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
           >
             <Plus className="h-4 w-4" />
             Add Game

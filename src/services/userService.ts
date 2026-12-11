@@ -20,6 +20,9 @@ import { DEFAULT_AVATAR_URL, DEFAULT_SYSTEM_SETTINGS } from '../data/defaultTemp
 import type {
   AdvertisementItem,
   AnnouncementItem,
+  CustomMatchEntryItem,
+  CustomMatchItem,
+  CustomMatchSecret,
   GameCategoryItem,
   GameItem,
   PointLedgerItem,
@@ -867,6 +870,148 @@ export async function claimRewardedAdBonus(params: {
     return boundedReward;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'claimRewardedAdBonus');
+  }
+}
+
+export function subscribeActiveCustomMatches(
+  onData: (matches: CustomMatchItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'custom_matches'), where('active', '==', true), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as CustomMatchItem)
+        .sort((a, b) => createdAtMillis(b.createdAt) - createdAtMillis(a.createdAt));
+      onData(list);
+    },
+    (err) => {
+      onData([]);
+      console.warn('Custom matches listener skipped:', err instanceof Error ? err.message : err);
+    }
+  );
+}
+
+export function subscribeUserCustomMatchEntries(
+  uid: string,
+  onData: (entries: CustomMatchEntryItem[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'custom_match_entries'), where('userId', '==', uid), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => d.data() as CustomMatchEntryItem)),
+    (err) => {
+      onData([]);
+      console.warn('Custom match entries listener skipped:', err instanceof Error ? err.message : err);
+    }
+  );
+}
+
+export async function fetchCustomMatchRoomSecret(
+  matchId: string
+): Promise<CustomMatchSecret | null> {
+  try {
+    const snap = await getDoc(doc(db, 'custom_matches', matchId, 'secrets', 'room'));
+    return snap.exists() ? (snap.data() as CustomMatchSecret) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function registerForCustomMatch(params: {
+  user: UserProfile;
+  match: CustomMatchItem;
+  ffUid: string;
+  ffName: string;
+  squadName?: string;
+  squadMembers?: string;
+}): Promise<void> {
+  const { user, match, ffUid, ffName, squadName, squadMembers } = params;
+  if (user.status === 'suspended') {
+    throw new Error('Your account is currently suspended.');
+  }
+  if (!match.active || match.status !== 'open') {
+    throw new Error('Registration is closed for this custom match.');
+  }
+  if (match.registeredCount >= match.maxSlots) {
+    throw new Error('All slots are full for this match.');
+  }
+  const cleanUid = ffUid.trim().slice(0, 32);
+  const cleanName = ffName.trim().slice(0, 50);
+  if (cleanUid.length < 3 || cleanName.length < 2) {
+    throw new Error('Enter a valid Free Fire UID and In-Game Name.');
+  }
+  if (match.mode === 'Squad' && !(squadName || '').trim()) {
+    throw new Error('Enter your Squad / Team name for a Squad match.');
+  }
+  const fee = Math.max(0, Math.round(match.entryFeePts || 0));
+  if (fee > user.balance) {
+    throw new Error(`You need ${fee.toLocaleString()} PTS to join this match.`);
+  }
+
+  const entryId = `${match.id}_${user.uid}`;
+  try {
+    const existingSnap = await getDoc(doc(db, 'custom_match_entries', entryId));
+    if (existingSnap.exists()) {
+      throw new Error('You have already registered for this match.');
+    }
+
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'custom_match_entries', entryId),
+      stripUndefined({
+        id: entryId,
+        matchId: match.id,
+        userId: user.uid,
+        userHandle: user.handle.slice(0, 40),
+        mode: match.mode,
+        ffUid: cleanUid,
+        ffName: cleanName,
+        squadName: match.mode === 'Squad' ? (squadName || '').trim().slice(0, 50) : undefined,
+        squadMembers:
+          match.mode === 'Squad' && squadMembers?.trim()
+            ? squadMembers.trim().slice(0, 240)
+            : undefined,
+        entryFeePaid: fee,
+        status: 'registered',
+        createdAt: serverTimestamp(),
+      } as Record<string, unknown>)
+    );
+
+    batch.update(doc(db, 'custom_matches', match.id), {
+      registeredCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (fee > 0) {
+      const ledgerId = makeId('led');
+      const newBalance = user.balance - fee;
+      batch.set(doc(db, 'point_ledger', ledgerId), {
+        id: ledgerId,
+        userId: user.uid,
+        userHandle: user.handle,
+        type: 'custom_entry',
+        amount: -fee,
+        balanceAfter: newBalance,
+        title: `${match.title.slice(0, 80)} Entry`,
+        subtitle: `FF ${match.mode} · UID ${cleanUid}`,
+        referenceId: entryId,
+        actorId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', user.uid), {
+        balance: newBalance,
+        lastLedgerId: ledgerId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('permission')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `custom_match_entries/${entryId}`);
   }
 }
 

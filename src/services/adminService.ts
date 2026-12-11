@@ -31,6 +31,9 @@ import type {
   AdminRecord,
   AdvertisementItem,
   AnnouncementItem,
+  CustomMatchEntryItem,
+  CustomMatchItem,
+  CustomMatchSecret,
   GameCategoryItem,
   GameItem,
   GameScoreRecord,
@@ -447,6 +450,43 @@ export async function deleteGameAsAdmin(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `games/${game.id}`);
+  }
+}
+
+export async function setAllGamesDailyLimitAsAdmin(
+  dailyLimit: number,
+  adminUser: FirebaseUser
+): Promise<number> {
+  const bounded = Math.max(1, Math.min(20, Math.round(dailyLimit)));
+  try {
+    const snap = await getDocs(query(collection(db, 'games'), limit(100)));
+    if (snap.empty) return 0;
+    const batch = writeBatch(db);
+    let updated = 0;
+    snap.docs.forEach((d) => {
+      const g = d.data() as GameItem;
+      if (g.dailyPlayLimit !== bounded) {
+        batch.update(doc(db, 'games', g.id), {
+          dailyPlayLimit: bounded,
+          updatedAt: serverTimestamp(),
+        });
+        updated++;
+      }
+    });
+    if (updated > 0) {
+      await batch.commit();
+      await writeAdminLog({
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email || 'admin',
+        action: 'UPDATE_ALL_GAME_LIMITS',
+        targetCollection: 'games',
+        targetId: 'batch_daily_limit',
+        summary: `Set dailyPlayLimit=${bounded} on ${updated} games`,
+      });
+    }
+    return updated;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'games');
   }
 }
 
@@ -1175,5 +1215,193 @@ export async function fetchAdminAnalytics(): Promise<AdminAnalyticsSummary> {
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'analytics');
+  }
+}
+
+export async function listAllCustomMatchesForAdmin(): Promise<CustomMatchItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'custom_matches'), limit(50)));
+    return snap.docs
+      .map((d) => d.data() as CustomMatchItem)
+      .sort((a, b) => {
+        const at = (a.createdAt as { seconds?: number } | undefined)?.seconds || 0;
+        const bt = (b.createdAt as { seconds?: number } | undefined)?.seconds || 0;
+        return bt - at;
+      });
+  } catch (err) {
+    console.warn('Admin custom matches list error:', err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+export async function saveCustomMatchAsAdmin(
+  input: Omit<CustomMatchItem, 'id' | 'registeredCount' | 'createdAt' | 'updatedAt'> & {
+    id?: string;
+    registeredCount?: number;
+  },
+  isNew: boolean,
+  adminUser: FirebaseUser
+): Promise<CustomMatchItem> {
+  const matchId = input.id || makeId('ffmatch');
+  const payload = stripUndefined({
+    ...input,
+    id: matchId,
+    registeredCount: input.registeredCount ?? 0,
+  } as unknown as Record<string, unknown>);
+  try {
+    if (isNew) {
+      await setDoc(doc(db, 'custom_matches', matchId), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'custom_matches', matchId), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: isNew ? 'CREATE_CUSTOM_MATCH' : 'UPDATE_CUSTOM_MATCH',
+      targetCollection: 'custom_matches',
+      targetId: matchId,
+      summary: `${isNew ? 'Created' : 'Updated'} Free Fire ${input.mode} match "${input.title}"`,
+    });
+    const saved = await getDoc(doc(db, 'custom_matches', matchId));
+    return saved.data() as CustomMatchItem;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      `custom_matches/${matchId}`
+    );
+  }
+}
+
+export async function getCustomMatchSecretForAdmin(
+  matchId: string
+): Promise<CustomMatchSecret | null> {
+  try {
+    const snap = await getDoc(doc(db, 'custom_matches', matchId, 'secrets', 'room'));
+    return snap.exists() ? (snap.data() as CustomMatchSecret) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCustomMatchSecretAsAdmin(params: {
+  matchId: string;
+  roomId: string;
+  roomPassword: string;
+  adminUser: FirebaseUser;
+}): Promise<void> {
+  const { matchId, roomId, roomPassword, adminUser } = params;
+  try {
+    await setDoc(doc(db, 'custom_matches', matchId, 'secrets', 'room'), {
+      matchId,
+      roomId: roomId.trim().slice(0, 40),
+      roomPassword: roomPassword.trim().slice(0, 40),
+      updatedAt: serverTimestamp(),
+    });
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'SET_CUSTOM_ROOM_CREDENTIALS',
+      targetCollection: 'custom_matches',
+      targetId: matchId,
+      summary: `Updated Room ID & Password for match ${matchId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `custom_matches/${matchId}/secrets/room`);
+  }
+}
+
+export async function listCustomMatchEntriesForAdmin(
+  matchId: string
+): Promise<CustomMatchEntryItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'custom_match_entries'), where('matchId', '==', matchId), limit(100))
+    );
+    return snap.docs.map((d) => d.data() as CustomMatchEntryItem);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `custom_match_entries/${matchId}`);
+  }
+}
+
+export async function awardCustomMatchWinnerAsAdmin(params: {
+  entry: CustomMatchEntryItem;
+  matchTitle: string;
+  prizePoints: number;
+  adminUser: FirebaseUser;
+}): Promise<void> {
+  const { entry, matchTitle, prizePoints, adminUser } = params;
+  const award = Math.max(1, Math.min(10000, Math.round(prizePoints)));
+  try {
+    const userSnap = await getDoc(doc(db, 'users', entry.userId));
+    if (!userSnap.exists()) {
+      throw new Error('Player profile not found.');
+    }
+    const targetUser = userSnap.data() as UserProfile;
+    const ledgerId = makeId('led');
+    const newBalance = targetUser.balance + award;
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'custom_match_entries', entry.id), {
+      status: 'winner',
+      prizeAwarded: (entry.prizeAwarded || 0) + award,
+    });
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: targetUser.uid,
+      userHandle: targetUser.handle,
+      type: 'custom_prize',
+      amount: award,
+      balanceAfter: newBalance,
+      title: `${matchTitle.slice(0, 70)} Prize`,
+      subtitle: `FF ${entry.mode} · ${entry.ffName} (${entry.ffUid})`,
+      referenceId: entry.id,
+      actorId: adminUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', targetUser.uid), {
+      balance: newBalance,
+      xp: targetUser.xp + 120,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'AWARD_CUSTOM_MATCH_PRIZE',
+      targetCollection: 'custom_match_entries',
+      targetId: entry.id,
+      summary: `Awarded +${award} PTS to ${entry.ffName} (${targetUser.handle}) for "${matchTitle}"`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `custom_match_entries/${entry.id}`);
+  }
+}
+
+export async function deleteCustomMatchAsAdmin(
+  match: CustomMatchItem,
+  adminUser: FirebaseUser
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'custom_matches', match.id));
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'DELETE_CUSTOM_MATCH',
+      targetCollection: 'custom_matches',
+      targetId: match.id,
+      summary: `Deleted Free Fire match "${match.title}"`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `custom_matches/${match.id}`);
   }
 }
