@@ -31,9 +31,44 @@ const TASK_CATEGORIES: TaskCategory[] = [
 
 const VERIFICATION_METHODS: Array<{ value: TaskVerificationMethod; label: string }> = [
   { value: 'instant', label: 'Instant Verify' },
-  { value: 'link_visit', label: 'Link Visit (HTTPS)' },
+  { value: 'link_visit', label: 'Social Follow / Link Visit' },
   { value: 'code_quiz', label: 'Secret Code / Quiz' },
   { value: 'play_count', label: 'Min Games Played' },
+];
+
+const SOCIAL_PRESETS = [
+  {
+    label: 'Facebook Follow',
+    title: 'Follow Our Facebook Page',
+    description: 'Open our official Facebook page, tap Follow, and return to claim your reward.',
+    instructions: 'Tap Follow Page, like/follow on Facebook, and wait 8s to verify.',
+    placeholder: 'https://facebook.com/yourpage',
+    reward: '40',
+  },
+  {
+    label: 'YouTube Subscribe',
+    title: 'Subscribe on YouTube',
+    description: 'Subscribe to our official YouTube channel and stay updated with reward drops.',
+    instructions: 'Tap Subscribe, turn on notifications on YouTube, then claim.',
+    placeholder: 'https://youtube.com/@yourchannel',
+    reward: '50',
+  },
+  {
+    label: 'Telegram Join',
+    title: 'Join Official Telegram Channel',
+    description: 'Join our Telegram community channel for live announcements and gift codes.',
+    instructions: 'Tap Join Channel on Telegram and wait 8s to verify membership.',
+    placeholder: 'https://t.me/yourchannel',
+    reward: '45',
+  },
+  {
+    label: 'TikTok Follow',
+    title: 'Follow on TikTok',
+    description: 'Follow our official TikTok profile and check out our latest clips.',
+    instructions: 'Tap Follow Profile on TikTok and wait 8s to claim your bonus.',
+    placeholder: 'https://tiktok.com/@yourprofile',
+    reward: '40',
+  },
 ];
 
 export function AdminTasksPanel({
@@ -107,18 +142,28 @@ export function AdminTasksPanel({
       return;
     }
     const pts = Math.max(0, Math.min(1000, Number(rewardPoints) || 0));
-    if (
-      verificationMethod === 'link_visit' &&
-      verificationTarget.trim() &&
-      !verificationTarget.trim().startsWith('https://')
-    ) {
-      setErrorMsg('Link Visit target URL must start with https://');
-      return;
+    let normalizedTarget = verificationTarget.trim();
+    if (verificationMethod === 'link_visit') {
+      if (!normalizedTarget) {
+        setErrorMsg('Please enter the Facebook, YouTube, Telegram, TikTok, or partner URL.');
+        return;
+      }
+      if (!/^https?:\/\//i.test(normalizedTarget)) {
+        normalizedTarget = `https://${normalizedTarget}`;
+      }
+      if (normalizedTarget.startsWith('http://')) {
+        normalizedTarget = normalizedTarget.replace(/^http:\/\//i, 'https://');
+      }
     }
 
     if (startDate && endDate && endDate < startDate) {
       setErrorMsg('End date cannot be earlier than Start date.');
       return;
+    }
+
+    let normalizedImageUrl = imageUrl.trim();
+    if (normalizedImageUrl && !/^https?:\/\//i.test(normalizedImageUrl)) {
+      normalizedImageUrl = `https://${normalizedImageUrl}`;
     }
 
     setSaving(true);
@@ -130,14 +175,14 @@ export function AdminTasksPanel({
           title: title.trim().slice(0, 100),
           description: description.trim().slice(0, 400),
           category,
-          imageUrl: imageUrl.trim() || undefined,
+          imageUrl: normalizedImageUrl || undefined,
           instructions: instructions.trim().slice(0, 500) || undefined,
           rewardPoints: pts,
           startDate: startDate.trim() || undefined,
           endDate: endDate.trim() || undefined,
           maxClaims: Math.max(1, Number(maxClaims) || 1),
           verificationMethod,
-          verificationTarget: verificationTarget.trim() || undefined,
+          verificationTarget: normalizedTarget || undefined,
           active,
         },
         !editing,
@@ -291,6 +336,34 @@ export function AdminTasksPanel({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
+              {!editing && (
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-semibold text-emerald-300">
+                    Quick Social Follow Presets
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SOCIAL_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setTitle(preset.title);
+                          setDescription(preset.description);
+                          setCategory('Social');
+                          setVerificationMethod('link_visit');
+                          setInstructions(preset.instructions);
+                          setRewardPoints(preset.reward);
+                          setVerificationTarget(preset.placeholder);
+                        }}
+                        className="rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                      >
+                        + {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">Title</label>
                 <input
@@ -356,7 +429,7 @@ export function AdminTasksPanel({
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-300">
                     {verificationMethod === 'link_visit'
-                      ? 'Target HTTPS Link'
+                      ? 'Social Page / Channel Link (Facebook, YouTube, Telegram, TikTok)'
                       : verificationMethod === 'code_quiz'
                         ? 'Expected Verification Code'
                         : 'Minimum Games Played Required'}
@@ -367,7 +440,7 @@ export function AdminTasksPanel({
                     onChange={(e) => setVerificationTarget(e.target.value)}
                     placeholder={
                       verificationMethod === 'link_visit'
-                        ? 'https://t.me/yourchannel'
+                        ? 'https://facebook.com/yourpage or https://t.me/yourchannel'
                         : verificationMethod === 'code_quiz'
                           ? 'JADE2026'
                           : '2'
@@ -391,13 +464,13 @@ export function AdminTasksPanel({
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Optional Image URL
+                  Profile Photo / Page Avatar URL (optional)
                 </label>
                 <input
-                  type="url"
+                  type="text"
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="https://... (leave empty for automatic platform icon)"
                   className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 text-xs text-white"
                 />
               </div>

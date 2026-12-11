@@ -37,6 +37,7 @@ interface HomeViewProps {
   adDailyLimit: number;
   adViewsToday: number;
   watchingAd: boolean;
+  adFree?: boolean;
   copiedReferral: boolean;
   onClaimDaily: () => void;
   onPlayGame: (game: GameItem) => void;
@@ -60,6 +61,7 @@ export function HomeView({
   adDailyLimit,
   adViewsToday,
   watchingAd,
+  adFree = false,
   copiedReferral,
   onClaimDaily,
   onPlayGame,
@@ -383,33 +385,37 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Interactive Monetag Rewarded Ad Card */}
-      <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-[#0B192E] to-[#0D2138] px-3.5 py-3">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-bold text-white">
-            {adPlacementName} · {adProviderLabel}
-          </p>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-300 tabular-nums">
-            +{adRewardPts} PTS / ad · {adViewsToday}/{adDailyLimit} today
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={watchingAd || adViewsToday >= adDailyLimit}
-          onClick={onWatchAd}
-          className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95 disabled:opacity-50"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          {watchingAd
-            ? 'Loading Ad...'
-            : adViewsToday >= adDailyLimit
-              ? 'Limit Reached'
-              : 'Watch Ad'}
-        </button>
-      </section>
+      {!adFree && (
+        <>
+          {/* Interactive Monetag Rewarded Ad Card */}
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-[#0B192E] to-[#0D2138] px-3.5 py-3">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">
+                {adPlacementName} · {adProviderLabel}
+              </p>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-emerald-300 tabular-nums">
+                +{adRewardPts} PTS / ad · {adViewsToday}/{adDailyLimit} today
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={watchingAd || adViewsToday >= adDailyLimit}
+              onClick={onWatchAd}
+              className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              {watchingAd
+                ? 'Loading Ad...'
+                : adViewsToday >= adDailyLimit
+                  ? 'Limit Reached'
+                  : 'Watch Ad'}
+            </button>
+          </section>
 
-      {/* Non-intrusive Adsterra 320x50 Banner */}
-      <AdsterraBanner adKey={adBannerKey} />
+          {/* Non-intrusive Adsterra 320x50 Banner */}
+          <AdsterraBanner adKey={adBannerKey} />
+        </>
+      )}
     </div>
   );
 }

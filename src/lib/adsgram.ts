@@ -1,5 +1,15 @@
+import {
+  isAdInFlight,
+  isGlobalAdFree,
+  isWithinAdCooldown,
+  markAdCompleted,
+  releaseAdLock,
+  tryAcquireAdLock,
+} from './adGuard';
 import { showMonetagRewardedAd } from './monetag';
 import { ensureTelegramCloudStorageCompatibility } from './telegram';
+
+export const DEFAULT_ADSGRAM_BLOCK_ID = '64842';
 
 interface AdsGramShowResult {
   done?: boolean;
@@ -23,8 +33,13 @@ declare global {
 
 let adsgramScriptPromise: Promise<boolean> | null = null;
 
+export function normalizeAdsGramBlockId(raw?: string | null): string {
+  const cleaned = (raw || '').trim();
+  return cleaned || DEFAULT_ADSGRAM_BLOCK_ID;
+}
+
 function ensureAdsGramSdk(): Promise<boolean> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || isGlobalAdFree()) {
     return Promise.resolve(false);
   }
   ensureTelegramCloudStorageCompatibility();
@@ -47,6 +62,10 @@ function ensureAdsGramSdk(): Promise<boolean> {
 
     const started = Date.now();
     const check = () => {
+      if (isGlobalAdFree()) {
+        resolve(false);
+        return;
+      }
       if (window.Adsgram && typeof window.Adsgram.init === 'function') {
         resolve(true);
         return;
@@ -72,31 +91,41 @@ export async function showAdsGramRewardedAd(blockId?: string | null): Promise<{
   reason?: 'unconfigured' | 'skipped' | 'unavailable';
   message?: string;
 }> {
-  const cleaned = (blockId || '').trim();
-  if (!cleaned) {
-    return { ok: false, reason: 'unconfigured' };
+  if (isGlobalAdFree()) {
+    return { ok: true };
   }
-
-  const loaded = await ensureAdsGramSdk();
-  if (!loaded || !window.Adsgram) {
+  if (isAdInFlight() || !tryAcquireAdLock()) {
     return {
       ok: false,
       reason: 'unavailable',
-      message: 'AdsGram SDK unavailable on this network.',
+      message: 'Please wait a moment before starting the next ad.',
     };
   }
 
+  const cleaned = normalizeAdsGramBlockId(blockId);
   let controller: AdsGramController | null = null;
   try {
+    const loaded = await ensureAdsGramSdk();
+    if (!loaded || !window.Adsgram || isGlobalAdFree()) {
+      return isGlobalAdFree()
+        ? { ok: true }
+        : {
+            ok: false,
+            reason: 'unavailable',
+            message: 'AdsGram SDK unavailable on this network.',
+          };
+    }
+
     controller = window.Adsgram.init({ blockId: cleaned });
     const res = await controller.show();
     if (res?.done) {
+      markAdCompleted();
       return { ok: true };
     }
     return {
       ok: false,
       reason: 'skipped',
-      message: 'Watch the full ad to unlock your free farm boost.',
+      message: 'Watch the full ad to unlock your free booster.',
     };
   } catch (err) {
     const desc =
@@ -111,7 +140,7 @@ export async function showAdsGramRewardedAd(blockId?: string | null): Promise<{
       ok: false,
       reason: isSkipped ? 'skipped' : 'unavailable',
       message: isSkipped
-        ? 'Watch the full ad to unlock your free farm boost.'
+        ? 'Watch the full ad to unlock your free booster.'
         : 'No AdsGram fill right now.',
     };
   } finally {
@@ -120,6 +149,7 @@ export async function showAdsGramRewardedAd(blockId?: string | null): Promise<{
     } catch {
       // Ignore cleanup errors
     }
+    releaseAdLock();
   }
 }
 
@@ -127,23 +157,36 @@ export async function showInGameRewardedAd(params: {
   adsGramBlockId?: string | null;
   monetagZoneId?: string | null;
   ymid?: string | null;
+  adFree?: boolean;
 }): Promise<{
   ok: boolean;
-  provider?: 'AdsGram' | 'Monetag';
+  provider?: 'AdsGram' | 'Monetag' | 'Admin Ad-Free';
   reason?: 'skipped' | 'unavailable';
   message?: string;
 }> {
-  const cleanAdsGram = (params.adsGramBlockId || '').trim();
-  if (cleanAdsGram) {
-    const ag = await showAdsGramRewardedAd(cleanAdsGram);
-    if (ag.ok) {
-      return { ok: true, provider: 'AdsGram' };
-    }
-    if (ag.reason === 'skipped') {
-      return { ok: false, reason: 'skipped', message: ag.message };
-    }
+  if (params.adFree || isGlobalAdFree()) {
+    return { ok: true, provider: 'Admin Ad-Free' };
   }
 
+  // Prevent annoying back-to-back ads within short cooldown window
+  if (isWithinAdCooldown(12_000)) {
+    return {
+      ok: false,
+      reason: 'unavailable',
+      message: 'Please wait a few seconds before claiming another ad booster.',
+    };
+  }
+
+  const cleanAdsGram = normalizeAdsGramBlockId(params.adsGramBlockId);
+  const ag = await showAdsGramRewardedAd(cleanAdsGram);
+  if (ag.ok) {
+    return { ok: true, provider: 'AdsGram' };
+  }
+  if (ag.reason === 'skipped') {
+    return { ok: false, reason: 'skipped', message: ag.message };
+  }
+
+  // Only fall back to Monetag if AdsGram had no fill (never both back-to-back)
   const monetag = await showMonetagRewardedAd({
     zoneId: params.monetagZoneId,
     ymid: params.ymid,

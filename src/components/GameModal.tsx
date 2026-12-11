@@ -22,15 +22,18 @@ import {
   WordPuzzleTemplateGame,
 } from './BuilderGameTemplates';
 import { showMonetagRewardedAd } from '../lib/monetag';
+import { isWithinAdCooldown } from '../lib/adGuard';
 import { GameArtwork } from './GameArtwork';
 import { MiniFarmLifeGame } from './MiniFarmLifeGame';
 import { MiningTycoonGame } from './MiningTycoonGame';
 import { FishCatcherGame } from './FishCatcherGame';
+import { TowerBuilderGame } from './TowerBuilderGame';
 
 interface GameModalProps {
   game: GameItem | null;
   soundEnabled: boolean;
   previewMode?: boolean;
+  adFree?: boolean;
   monetagZoneId?: string;
   adsGramBlockId?: string;
   telegramUserId?: string;
@@ -48,6 +51,7 @@ export function GameModal({
   game,
   soundEnabled,
   previewMode = false,
+  adFree = false,
   monetagZoneId,
   adsGramBlockId,
   telegramUserId,
@@ -107,6 +111,8 @@ export function GameModal({
     setStage('playing');
   };
 
+  const skipClaimAd = adFree || fallbackReady || isWithinAdCooldown();
+
   const handleClaim = async () => {
     if (previewMode) {
       onClose();
@@ -115,7 +121,7 @@ export function GameModal({
     setClaiming(true);
     setAdStatusNote('');
     try {
-      if (earnedPoints > 0 && !fallbackReady) {
+      if (earnedPoints > 0 && !skipClaimAd) {
         const adResult = await showMonetagRewardedAd({
           zoneId: monetagZoneId,
           ymid: telegramUserId,
@@ -261,6 +267,7 @@ export function GameModal({
             monetagZoneId={monetagZoneId}
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
+            adFree={adFree}
             onFinish={finishGame}
           />
         );
@@ -274,6 +281,7 @@ export function GameModal({
             monetagZoneId={monetagZoneId}
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
+            adFree={adFree}
             onFinish={finishGame}
           />
         );
@@ -287,6 +295,21 @@ export function GameModal({
             monetagZoneId={monetagZoneId}
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
+            adFree={adFree}
+            onFinish={finishGame}
+          />
+        );
+      case 'tower_builder':
+        return (
+          <TowerBuilderGame
+            userKey={telegramUserId || 'guest'}
+            rewardPoints={game.rewardPoints}
+            maxRewardLimit={game.maxRewardLimit}
+            soundEnabled={soundEnabled}
+            monetagZoneId={monetagZoneId}
+            adsGramBlockId={adsGramBlockId}
+            telegramUserId={telegramUserId}
+            adFree={adFree}
             onFinish={finishGame}
           />
         );
@@ -409,12 +432,14 @@ export function GameModal({
                   {previewMode
                     ? 'Close Preview'
                     : claiming
-                      ? 'Loading Ad & Crediting...'
-                      : earnedPoints > 0 && !fallbackReady
+                      ? adFree
+                        ? 'Crediting...'
+                        : 'Loading Ad & Crediting...'
+                      : earnedPoints > 0 && !skipClaimAd
                         ? `Watch Ad & Claim +${earnedPoints} PTS`
                         : `Claim +${earnedPoints} PTS`}
                 </button>
-                {!previewMode && onWatchBonusAd && adViewsRemaining > 0 && (
+                {!previewMode && !adFree && onWatchBonusAd && adViewsRemaining > 0 && (
                   <button
                     type="button"
                     disabled={claiming || watchingBonusAd}

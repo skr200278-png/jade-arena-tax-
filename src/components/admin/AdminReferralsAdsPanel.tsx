@@ -213,12 +213,13 @@ export function AdminReferralsAdsPanel({
             <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-5 text-center text-xs text-slate-400">
               <DollarSign className="mx-auto h-6 w-6 text-emerald-400" />
               <p className="mt-2 font-semibold text-white">
-                Monetag Default Active (Zone 12465567)
+                Dual-Network Ads Active: Monetag (12465567) + AdsGram (64842)
               </p>
               <p className="mt-1">
-                Rewarded Interstitial &amp; In-App Interstitial ads are active with default +50
-                PTS / view (15/day). Add a Monetag slot here anytime to customize reward points,
-                daily limits, or Zone ID.
+                AdsGram Block <span className="font-mono text-emerald-300">64842</span> runs inside
+                level-up game boosters while Monetag Zone{' '}
+                <span className="font-mono text-amber-300">12465567</span> handles rewarded claims
+                with automatic 35s anti-overlap cooldown. Admin accounts stay 100% ad-free.
               </p>
             </div>
           ) : (

@@ -1,3 +1,10 @@
+import {
+  isAdInFlight,
+  isGlobalAdFree,
+  markAdCompleted,
+  releaseAdLock,
+  tryAcquireAdLock,
+} from './adGuard';
 import { ensureTelegramCloudStorageCompatibility } from './telegram';
 
 export const DEFAULT_MONETAG_ZONE_ID = '12465567';
@@ -43,7 +50,7 @@ function getSdkFn(zoneId: string): MonetagShowFn | null {
 const loadingScripts = new Map<string, Promise<MonetagShowFn | null>>();
 
 export function ensureMonetagSdk(rawZoneId?: string | null): Promise<MonetagShowFn | null> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || isGlobalAdFree()) {
     return Promise.resolve(null);
   }
   ensureTelegramCloudStorageCompatibility();
@@ -60,6 +67,10 @@ export function ensureMonetagSdk(rawZoneId?: string | null): Promise<MonetagShow
     const startedAt = Date.now();
 
     const pollReady = () => {
+      if (isGlobalAdFree()) {
+        resolve(null);
+        return;
+      }
       const fn = getSdkFn(zoneId);
       if (fn) {
         resolve(fn);
@@ -95,8 +106,9 @@ export function ensureMonetagSdk(rawZoneId?: string | null): Promise<MonetagShow
 }
 
 export async function preloadMonetagAd(rawZoneId?: string | null): Promise<void> {
+  if (isGlobalAdFree()) return;
   const fn = await ensureMonetagSdk(rawZoneId);
-  if (!fn) return;
+  if (!fn || isGlobalAdFree()) return;
   try {
     await fn({ type: 'preload' });
   } catch {
@@ -107,10 +119,11 @@ export async function preloadMonetagAd(rawZoneId?: string | null): Promise<void>
 const startedInAppZones = new Set<string>();
 
 export async function initMonetagInAppInterstitial(rawZoneId?: string | null): Promise<void> {
+  if (isGlobalAdFree()) return;
   const zoneId = normalizeMonetagZoneId(rawZoneId);
   if (startedInAppZones.has(zoneId)) return;
   const fn = await ensureMonetagSdk(zoneId);
-  if (!fn) return;
+  if (!fn || isGlobalAdFree()) return;
   startedInAppZones.add(zoneId);
   try {
     await fn({
@@ -118,8 +131,8 @@ export async function initMonetagInAppInterstitial(rawZoneId?: string | null): P
       inAppSettings: {
         frequency: 2,
         capping: 0.1,
-        interval: 45,
-        timeout: 12,
+        interval: 60,
+        timeout: 15,
         everyPage: false,
       },
     });
@@ -132,16 +145,29 @@ export async function showMonetagRewardedAd(params?: {
   zoneId?: string | null;
   ymid?: string | null;
 }): Promise<{ ok: boolean; reason?: 'unavailable' | 'skipped'; message?: string }> {
-  const fn = await ensureMonetagSdk(params?.zoneId);
-  if (!fn) {
+  if (isGlobalAdFree()) {
+    return { ok: true };
+  }
+  if (isAdInFlight() || !tryAcquireAdLock()) {
     return {
       ok: false,
       reason: 'unavailable',
-      message: 'Ad network could not load right now. Disable any ad blocker and try again.',
+      message: 'Another ad is currently loading. Please wait a moment.',
     };
   }
 
   try {
+    const fn = await ensureMonetagSdk(params?.zoneId);
+    if (!fn || isGlobalAdFree()) {
+      return isGlobalAdFree()
+        ? { ok: true }
+        : {
+            ok: false,
+            reason: 'unavailable',
+            message: 'Ad network could not load right now. Disable any ad blocker and try again.',
+          };
+    }
+
     const args: MonetagShowArgs | undefined = params?.ymid
       ? { ymid: params.ymid }
       : undefined;
@@ -166,6 +192,7 @@ export async function showMonetagRewardedAd(params?: {
       };
     }
 
+    markAdCompleted();
     // Preload next ad silently for instant subsequent views
     void preloadMonetagAd(params?.zoneId);
     return { ok: true };
@@ -181,6 +208,8 @@ export async function showMonetagRewardedAd(params?: {
         ? 'Please watch the full ad to receive your coins.'
         : 'No ad available right now. Please try again in a few seconds.',
     };
+  } finally {
+    releaseAdLock();
   }
 }
 

@@ -74,6 +74,7 @@ interface MiningTycoonProps {
   monetagZoneId?: string;
   adsGramBlockId?: string;
   telegramUserId?: string;
+  adFree?: boolean;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
 
@@ -85,6 +86,7 @@ export function MiningTycoonGame({
   monetagZoneId,
   adsGramBlockId,
   telegramUserId,
+  adFree = false,
   onFinish,
 }: MiningTycoonProps) {
   const storageKey = `jadearena_mining_tycoon_v1:${userKey}`;
@@ -174,6 +176,7 @@ export function MiningTycoonGame({
         adsGramBlockId,
         monetagZoneId,
         ymid: telegramUserId,
+        adFree,
       });
 
       if (!adRes.ok) {
@@ -296,9 +299,11 @@ export function MiningTycoonGame({
       <div className="space-y-1.5 rounded-2xl border border-amber-400/25 bg-[#0D172B] p-2.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="flex items-center gap-1 font-bold text-amber-300">
-            <Tv className="h-3.5 w-3.5" /> Free Ad Boosters
+            <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
-          <span className="text-slate-400">AdsGram + Monetag</span>
+          <span className="text-slate-400">
+            {adFree ? 'Ad-Free Admin' : 'AdsGram 64842 + Monetag'}
+          </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           <button

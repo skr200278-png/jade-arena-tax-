@@ -12,9 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { ARTWORK_PRESETS } from '../../data/defaultTemplates';
+import { ARTWORK_PRESETS, BUILDER_TEMPLATES } from '../../data/defaultTemplates';
 import {
   deleteGameAsAdmin,
+  publishNewLevelUpGamesIfNeeded,
   saveGameAsAdmin,
   toggleGameFieldAsAdmin,
 } from '../../services/adminService';
@@ -64,6 +65,7 @@ export function AdminGamesPanel({
   const [showForm, setShowForm] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<GameItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [publishingPack, setPublishingPack] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Form fields
@@ -215,9 +217,26 @@ export function AdminGamesPanel({
       g.category.toLowerCase().includes(search.toLowerCase())
   );
 
+  const handlePublishLevelUpPack = async () => {
+    setPublishingPack(true);
+    try {
+      const added = await publishNewLevelUpGamesIfNeeded(adminUser, true);
+      await onRefresh();
+      onToast(
+        added > 0
+          ? `Published ${added} new level-up games to Game Center!`
+          : 'All 4 level-up games are already published!'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to publish level-up games.');
+    } finally {
+      setPublishingPack(false);
+    }
+  };
+
   return (
     <div className="space-y-3.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-base font-bold text-white">
             Game Registry
@@ -226,14 +245,24 @@ export function AdminGamesPanel({
             Changes sync immediately to the User Game Center
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          Add Game
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={publishingPack}
+            onClick={() => void handlePublishLevelUpPack()}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 text-xs font-bold text-amber-300 active:scale-95 disabled:opacity-50"
+          >
+            {publishingPack ? 'Publishing...' : 'Publish 4 Level-Up Games'}
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            Add Game
+          </button>
+        </div>
       </div>
 
       {/* Search */}
@@ -436,7 +465,25 @@ export function AdminGamesPanel({
                   </label>
                   <select
                     value={templateType}
-                    onChange={(e) => setTemplateType(e.target.value as GameTemplateType)}
+                    onChange={(e) => {
+                      const nextTpl = e.target.value as GameTemplateType;
+                      setTemplateType(nextTpl);
+                      if (!editing) {
+                        const preset = BUILDER_TEMPLATES.find((t) => t.type === nextTpl);
+                        if (preset) {
+                          setTitle(preset.name);
+                          setDescription(preset.summary);
+                          setCategory(preset.category);
+                          setInstructions(preset.defaultInstructions);
+                          setRewardPoints(String(preset.defaultReward));
+                          setMinScore(String(preset.defaultMinScore));
+                          setMaxRewardLimit(String(preset.defaultMaxReward));
+                          setDurationLabel(preset.defaultDurationLabel);
+                          setThumbnailUrl(preset.defaultThumbnail);
+                          setCoverUrl(preset.defaultThumbnail);
+                        }
+                      }
+                    }}
                     className="min-h-[42px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 text-xs text-white"
                   >
                     {TEMPLATE_OPTIONS.map((opt) => (

@@ -8,10 +8,17 @@ interface GamesViewProps {
   games: GameItem[];
   categories: GameCategoryItem[];
   bannerKey?: string;
+  adFree?: boolean;
   onPlayGame: (game: GameItem) => void;
 }
 
-export function GamesView({ games, categories, bannerKey, onPlayGame }: GamesViewProps) {
+export function GamesView({
+  games,
+  categories,
+  bannerKey,
+  adFree = false,
+  onPlayGame,
+}: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const categoryTabs = ['All', ...categories.map((c) => c.name)];
@@ -58,7 +65,7 @@ export function GamesView({ games, categories, bannerKey, onPlayGame }: GamesVie
         })}
       </div>
 
-      <AdsterraBanner adKey={bannerKey} compact />
+      {!adFree && <AdsterraBanner adKey={bannerKey} compact />}
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-8 text-center">

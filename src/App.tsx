@@ -20,6 +20,8 @@ import { TasksView } from './components/TasksView';
 import { WalletView } from './components/WalletView';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DEFAULT_SYSTEM_SETTINGS } from './data/defaultTemplates';
+import { setGlobalAdFree } from './lib/adGuard';
+import { DEFAULT_ADSGRAM_BLOCK_ID } from './lib/adsgram';
 import { auth, googleProvider } from './lib/firebase';
 import {
   getTodayAdWatchCount,
@@ -40,7 +42,11 @@ import {
   triggerTelegramHaptic,
   verifyTelegramInitDataOnBackend,
 } from './lib/telegram';
-import { bootstrapRegistryIfEmpty, checkAdminAuthorization } from './services/adminService';
+import {
+  bootstrapRegistryIfEmpty,
+  checkAdminAuthorization,
+  publishNewLevelUpGamesIfNeeded,
+} from './services/adminService';
 import {
   checkDailyPlayLimit,
   claimDailyCheckin,
@@ -264,13 +270,14 @@ export default function App() {
   }, [activeAds]);
 
   const adsGramBlockId = useMemo(() => {
+    if (isAdmin) return undefined;
     const slot = activeAds.find(
       (ad) =>
         ad.providerName.toLowerCase().includes('adsgram') &&
         Boolean(ad.sdkOrSlotId?.trim())
     );
-    return slot?.sdkOrSlotId?.trim();
-  }, [activeAds]);
+    return slot?.sdkOrSlotId?.trim() || DEFAULT_ADSGRAM_BLOCK_ID;
+  }, [activeAds, isAdmin]);
 
   useEffect(() => {
     if (!profile?.uid) {
@@ -281,10 +288,15 @@ export default function App() {
   }, [profile?.uid]);
 
   useEffect(() => {
-    if (isAdminView) return;
+    setGlobalAdFree(isAdmin);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!authReady || isAdmin || isAdminView) return;
+    if (firebaseUser?.email?.toLowerCase() === 'sr0632890@gmail.com') return;
     void preloadMonetagAd(monetagConfig.zoneId);
     void initMonetagInAppInterstitial(monetagConfig.zoneId);
-  }, [isAdminView, monetagConfig.zoneId]);
+  }, [authReady, isAdmin, isAdminView, firebaseUser?.email, monetagConfig.zoneId]);
 
   // Auth Readiness Gate (+ automatic Telegram Mini App sign-in)
   useEffect(() => {
@@ -352,11 +364,16 @@ export default function App() {
 
       const authorized = await checkAdminAuthorization(user);
       setIsAdmin(authorized);
+      setGlobalAdFree(authorized);
 
       if (authorized && !bootstrappedRef.current) {
         bootstrappedRef.current = true;
         try {
           await bootstrapRegistryIfEmpty(user);
+          const publishedCount = await publishNewLevelUpGamesIfNeeded(user, false);
+          if (publishedCount > 0) {
+            showRewardToast(`Published ${publishedCount} new level-up games to Game Center`);
+          }
         } catch (err) {
           console.error('Bootstrap check failed:', err);
         }
@@ -514,6 +531,10 @@ export default function App() {
   };
 
   const handleWatchRewardedAd = async () => {
+    if (isAdmin) {
+      showRewardToast('Admin account is 100% ad-free.');
+      return;
+    }
     if (!profile) {
       await handleSignIn();
       return;
@@ -838,6 +859,7 @@ export default function App() {
                       adDailyLimit={monetagConfig.dailyLimit}
                       adViewsToday={adViewsToday}
                       watchingAd={watchingAd}
+                      adFree={isAdmin}
                       copiedReferral={copiedReferral}
                       onClaimDaily={() => void handleClaimDaily()}
                       onPlayGame={(g) => void handlePlayGame(g)}
@@ -865,6 +887,7 @@ export default function App() {
                       bannerKey={
                         activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId
                       }
+                      adFree={isAdmin}
                       onPlayGame={(g) => void handlePlayGame(g)}
                     />
                   )}
@@ -918,6 +941,7 @@ export default function App() {
           game={previewGame || activeGame}
           soundEnabled={soundEnabled}
           previewMode={Boolean(previewGame)}
+          adFree={isAdmin}
           monetagZoneId={monetagConfig.zoneId}
           adsGramBlockId={adsGramBlockId}
           telegramUserId={profile?.telegramId || profile?.uid}

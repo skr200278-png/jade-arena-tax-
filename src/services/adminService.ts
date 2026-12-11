@@ -21,6 +21,7 @@ import {
   INITIAL_SEED_CATEGORIES,
   INITIAL_SEED_GAMES,
   INITIAL_SEED_TASKS,
+  NEW_LEVEL_UP_GAMES,
 } from '../data/defaultTemplates';
 import { makeId, stripUndefined, todayDateString } from './userService';
 import type {
@@ -242,6 +243,81 @@ export async function bootstrapRegistryIfEmpty(adminUser: FirebaseUser): Promise
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'bootstrapRegistryIfEmpty');
+  }
+}
+
+export async function publishNewLevelUpGamesIfNeeded(
+  adminUser: FirebaseUser,
+  force = false
+): Promise<number> {
+  const storageKey = `jadearena_seeded_v2_games:${auth.app.options.projectId || 'default'}`;
+  if (!force && typeof window !== 'undefined') {
+    try {
+      if (window.localStorage.getItem(storageKey) === 'done') {
+        return 0;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
+  try {
+    const snap = await getDocs(query(collection(db, 'games'), limit(100)));
+    const existingIds = new Set<string>();
+    const existingTemplates = new Set<string>();
+    for (const d of snap.docs) {
+      const data = d.data() as Partial<GameItem>;
+      existingIds.add(d.id);
+      if (data.templateType) {
+        existingTemplates.add(data.templateType);
+      }
+    }
+
+    const missing = NEW_LEVEL_UP_GAMES.filter(
+      (g) => !existingIds.has(g.id) && !existingTemplates.has(g.templateType)
+    );
+
+    if (missing.length === 0) {
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(storageKey, 'done');
+        } catch {
+          // Ignore
+        }
+      }
+      return 0;
+    }
+
+    const batch = writeBatch(db);
+    for (const game of missing) {
+      batch.set(doc(db, 'games', game.id), {
+        ...game,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(storageKey, 'done');
+      } catch {
+        // Ignore
+      }
+    }
+
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'PUBLISH_LEVEL_UP_GAMES',
+      targetCollection: 'games',
+      targetId: missing.map((g) => g.id).join(','),
+      summary: `Published ${missing.length} level-up games: ${missing.map((g) => g.title).join(', ')}`,
+    });
+
+    return missing.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'publishNewLevelUpGamesIfNeeded');
   }
 }
 
