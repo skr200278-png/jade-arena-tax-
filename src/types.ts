@@ -92,7 +92,8 @@ export type TaskVerificationMethod =
   | 'instant'
   | 'link_visit'
   | 'code_quiz'
-  | 'play_count';
+  | 'play_count'
+  | 'manual_review';
 
 export interface TaskItem {
   id: string;
@@ -117,10 +118,14 @@ export interface TaskClaimItem {
   id: string;
   taskId: string;
   userId: string;
+  userHandle?: string;
   taskTitle: string;
   rewardPoints: number;
   verificationProof?: string;
-  status: 'claimed';
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: unknown;
+  status: 'pending' | 'claimed' | 'rejected';
   createdAt?: unknown;
 }
 

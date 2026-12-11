@@ -26,7 +26,6 @@ import { auth, googleProvider } from './lib/firebase';
 import {
   getTodayAdWatchCount,
   incrementTodayAdWatchCount,
-  initMonetagInAppInterstitial,
   normalizeMonetagZoneId,
   preloadMonetagAd,
   showMonetagRewardedAd,
@@ -295,7 +294,6 @@ export default function App() {
     if (!authReady || isAdmin || isAdminView) return;
     if (firebaseUser?.email?.toLowerCase() === 'sr0632890@gmail.com') return;
     void preloadMonetagAd(monetagConfig.zoneId);
-    void initMonetagInAppInterstitial(monetagConfig.zoneId);
   }, [authReady, isAdmin, isAdminView, firebaseUser?.email, monetagConfig.zoneId]);
 
   // Auth Readiness Gate (+ automatic Telegram Mini App sign-in)
@@ -647,7 +645,11 @@ export default function App() {
     }
   };
 
-  const handleClaimTask = async (task: TaskItem, proof: string) => {
+  const handleClaimTask = async (
+    task: TaskItem,
+    proof: string,
+    forcePending = false
+  ) => {
     if (!profile) {
       await handleSignIn();
       return;
@@ -656,8 +658,13 @@ export default function App() {
       showRewardToast(settings.maintenanceMessage);
       return;
     }
-    const award = await claimTaskReward(profile, task, proof);
-    triggerCelebration(award, `${task.title} Claimed`);
+    const res = await claimTaskReward(profile, task, proof, forcePending);
+    if (res.status === 'pending') {
+      playSound('tap', soundEnabled);
+      showRewardToast(`Proof submitted for "${task.title}" — waiting for Admin approval`);
+    } else {
+      triggerCelebration(res.award, `${task.title} Claimed`);
+    }
   };
 
   const handleCopyReferral = () => {
@@ -875,6 +882,10 @@ export default function App() {
                       profile={profile}
                       tasks={tasks}
                       claimedTaskIds={claimedTaskIds}
+                      taskClaims={taskClaims}
+                      adFree={isAdmin}
+                      monetagZoneId={monetagConfig.zoneId}
+                      adsGramBlockId={adsGramBlockId}
                       onClaimTask={handleClaimTask}
                       onSignIn={() => void handleSignIn()}
                     />

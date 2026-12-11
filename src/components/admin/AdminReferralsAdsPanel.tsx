@@ -216,10 +216,11 @@ export function AdminReferralsAdsPanel({
                 Dual-Network Ads Active: Monetag (12465567) + AdsGram (64842)
               </p>
               <p className="mt-1">
-                AdsGram Block <span className="font-mono text-emerald-300">64842</span> runs inside
-                level-up game boosters while Monetag Zone{' '}
-                <span className="font-mono text-amber-300">12465567</span> handles rewarded claims
-                with automatic 35s anti-overlap cooldown. Admin accounts stay 100% ad-free.
+                AdsGram Block <span className="font-mono text-emerald-300">64842</span> powers game
+                boosters &amp; task claims, while Monetag Zone{' '}
+                <span className="font-mono text-amber-300">12465567</span> powers Watch Ad &amp;
+                game claim rewards (background auto-popups disabled, 35s cooldown active, Admin
+                100% ad-free).
               </p>
             </div>
           ) : (

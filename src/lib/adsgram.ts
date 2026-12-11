@@ -32,6 +32,7 @@ declare global {
 }
 
 let adsgramScriptPromise: Promise<boolean> | null = null;
+const unavailableAdsGramBlocks = new Set<string>();
 
 export function normalizeAdsGramBlockId(raw?: string | null): string {
   const cleaned = (raw || '').trim();
@@ -103,6 +104,14 @@ export async function showAdsGramRewardedAd(blockId?: string | null): Promise<{
   }
 
   const cleaned = normalizeAdsGramBlockId(blockId);
+  if (unavailableAdsGramBlocks.has(cleaned)) {
+    releaseAdLock();
+    return {
+      ok: false,
+      reason: 'unavailable',
+      message: 'AdsGram block not active right now.',
+    };
+  }
   let controller: AdsGramController | null = null;
   try {
     const loaded = await ensureAdsGramSdk();
@@ -136,6 +145,14 @@ export async function showAdsGramRewardedAd(blockId?: string | null): Promise<{
           : '';
     const lower = desc.toLowerCase();
     const isSkipped = lower.includes('skip') || lower.includes('close') || lower.includes('abort');
+    if (
+      lower.includes('not found') ||
+      lower.includes('declined') ||
+      lower.includes('blockid') ||
+      lower.includes('invalid')
+    ) {
+      unavailableAdsGramBlocks.add(cleaned);
+    }
     return {
       ok: false,
       reason: isSkipped ? 'skipped' : 'unavailable',

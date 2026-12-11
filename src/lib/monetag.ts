@@ -116,29 +116,10 @@ export async function preloadMonetagAd(rawZoneId?: string | null): Promise<void>
   }
 }
 
-const startedInAppZones = new Set<string>();
-
-export async function initMonetagInAppInterstitial(rawZoneId?: string | null): Promise<void> {
-  if (isGlobalAdFree()) return;
-  const zoneId = normalizeMonetagZoneId(rawZoneId);
-  if (startedInAppZones.has(zoneId)) return;
-  const fn = await ensureMonetagSdk(zoneId);
-  if (!fn || isGlobalAdFree()) return;
-  startedInAppZones.add(zoneId);
-  try {
-    await fn({
-      type: 'inApp',
-      inAppSettings: {
-        frequency: 2,
-        capping: 0.1,
-        interval: 60,
-        timeout: 15,
-        everyPage: false,
-      },
-    });
-  } catch {
-    // Non-fatal if In-App interstitial is skipped by WebView/adblocker
-  }
+export async function initMonetagInAppInterstitial(_rawZoneId?: string | null): Promise<void> {
+  // Disabled automatic background In-App Interstitial popups so users only see ads
+  // on explicit rewarded actions (Watch Ad, Game Boosters, Game Claims, Task Claims).
+  return;
 }
 
 export async function showMonetagRewardedAd(params?: {

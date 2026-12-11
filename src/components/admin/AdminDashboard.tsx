@@ -25,6 +25,7 @@ import {
   listAllTasksForAdmin,
   listAllUsersForAdmin,
   listAllWithdrawalsForAdmin,
+  listTaskClaimsForAdmin,
 } from '../../services/adminService';
 import type {
   AdminActivityLogItem,
@@ -37,6 +38,7 @@ import type {
   PointLedgerItem,
   ReferralItem,
   SystemSettings,
+  TaskClaimItem,
   TaskItem,
   UserProfile,
   WithdrawalRequestItem,
@@ -93,6 +95,7 @@ export function AdminDashboard({
   const [games, setGames] = useState<GameItem[]>([]);
   const [categories, setCategories] = useState<GameCategoryItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [taskClaims, setTaskClaims] = useState<TaskClaimItem[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequestItem[]>([]);
   const [ledger, setLedger] = useState<PointLedgerItem[]>([]);
@@ -117,6 +120,7 @@ export function AdminDashboard({
         adList,
         annList,
         adminList,
+        claimList,
       ] = await Promise.all([
         fetchAdminAnalytics(),
         listAdminLogs(),
@@ -130,6 +134,7 @@ export function AdminDashboard({
         listAdvertisementsForAdmin(),
         listAllAnnouncementsForAdmin(),
         listAdminsForAdmin(),
+        listTaskClaimsForAdmin(),
       ]);
       setAnalytics(summary);
       setLogs(logList);
@@ -143,6 +148,7 @@ export function AdminDashboard({
       setAds(adList);
       setAnnouncements(annList);
       setAdmins(adminList);
+      setTaskClaims(claimList);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to load admin dashboard data');
     } finally {
@@ -252,6 +258,7 @@ export function AdminDashboard({
       {tab === 'tasks' && (
         <AdminTasksPanel
           tasks={tasks}
+          taskClaims={taskClaims}
           adminUser={adminUser}
           onRefresh={loadAll}
           onToast={onToast}

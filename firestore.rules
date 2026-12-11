@@ -203,21 +203,27 @@ service cloud.firestore {
         (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
         data.maxClaims is number && data.maxClaims >= 1 &&
         data.claimCount is number && data.claimCount >= 0 &&
-        data.verificationMethod in ['instant', 'link_visit', 'code_quiz', 'play_count'] &&
+        data.verificationMethod in ['instant', 'link_visit', 'code_quiz', 'play_count', 'manual_review'] &&
         (!('verificationTarget' in data) || (data.verificationTarget is string && data.verificationTarget.size() <= 500)) &&
         data.active is bool;
     }
 
     function isValidTaskClaim(data) {
       return data.keys().hasAll(['id', 'taskId', 'userId', 'taskTitle', 'rewardPoints', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'taskId', 'userId', 'taskTitle', 'rewardPoints', 'verificationProof', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'taskId', 'userId', 'userHandle', 'taskTitle', 'rewardPoints',
+          'verificationProof', 'reviewNote', 'reviewedBy', 'reviewedAt', 'status', 'createdAt'
+        ]) &&
         data.id is string && data.id.size() >= 3 && data.id.size() <= 260 &&
         isValidId(data.taskId) &&
         isValidId(data.userId) &&
+        (!('userHandle' in data) || (data.userHandle is string && data.userHandle.size() <= 40)) &&
         data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 100 &&
         data.rewardPoints is number && data.rewardPoints >= 0 && data.rewardPoints <= 1000 &&
         (!('verificationProof' in data) || (data.verificationProof is string && data.verificationProof.size() <= 240)) &&
-        data.status == 'claimed';
+        (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 240)) &&
+        (!('reviewedBy' in data) || isValidId(data.reviewedBy)) &&
+        data.status in ['pending', 'claimed', 'rejected'];
     }
 
     function isValidPointLedger(data) {
@@ -500,7 +506,8 @@ service cloud.firestore {
             existing().claimCount < existing().maxClaims &&
             incoming().diff(existing()).affectedKeys().hasOnly(['claimCount', 'updatedAt']) &&
             incoming().claimCount == existing().claimCount + 1 &&
-            existsAfter(/databases/$(database)/documents/task_claims/$(taskId + '_' + request.auth.uid))
+            existsAfter(/databases/$(database)/documents/task_claims/$(taskId + '_' + request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/task_claims/$(taskId + '_' + request.auth.uid)).data.status == 'claimed'
           )
         );
       allow delete: if isAdmin() && isValidId(taskId);
@@ -512,12 +519,25 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(claimId) && isValidTaskClaim(incoming()) &&
         incoming().userId == request.auth.uid &&
         claimId == (incoming().taskId + '_' + request.auth.uid) &&
-        incoming().status == 'claimed' &&
         incoming().createdAt == request.time &&
         exists(/databases/$(database)/documents/tasks/$(incoming().taskId)) &&
         get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.active == true &&
-        incoming().rewardPoints == get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.rewardPoints;
-      allow update, delete: if false;
+        incoming().rewardPoints == get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.rewardPoints &&
+        (
+          incoming().status == 'pending' ||
+          (
+            incoming().status == 'claimed' &&
+            get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.verificationMethod != 'manual_review'
+          )
+        );
+      allow update: if isAdmin() && isValidId(claimId) && isValidTaskClaim(incoming()) &&
+        incoming().taskId == existing().taskId &&
+        incoming().userId == existing().userId &&
+        incoming().rewardPoints == existing().rewardPoints &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'pending' &&
+        incoming().status in ['claimed', 'rejected'];
+      allow delete: if false;
     }
 
     match /point_ledger/{ledgerId} {
@@ -533,7 +553,7 @@ service cloud.firestore {
             incoming().type in ['game', 'task', 'daily', 'referral', 'withdrawal'] &&
             incoming().amount <= 1000 &&
             (incoming().type != 'withdrawal' || incoming().amount < 0) &&
-            (incoming().type != 'task' || ('referenceId' in incoming() && incoming().referenceId is string && incoming().referenceId.size() >= 3 && incoming().referenceId.size() <= 260 && existsAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)))) &&
+            (incoming().type != 'task' || ('referenceId' in incoming() && incoming().referenceId is string && incoming().referenceId.size() >= 3 && incoming().referenceId.size() <= 260 && existsAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)) && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.status == 'claimed' && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.userId == request.auth.uid && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.rewardPoints == incoming().amount)) &&
             (incoming().type != 'game' || ('referenceId' in incoming() && isValidId(incoming().referenceId) && existsAfter(/databases/$(database)/documents/game_scores/$(incoming().referenceId)))) &&
             (incoming().type != 'referral' || (
               'referenceId' in incoming() &&

@@ -135,7 +135,7 @@
         "endDate": { "type": "string", "maxLength": 20 },
         "maxClaims": { "type": "number" },
         "claimCount": { "type": "number" },
-        "verificationMethod": { "type": "string", "enum": ["instant", "link_visit", "code_quiz", "play_count"] },
+        "verificationMethod": { "type": "string", "enum": ["instant", "link_visit", "code_quiz", "play_count", "manual_review"] },
         "verificationTarget": { "type": "string", "maxLength": 500 },
         "active": { "type": "boolean" }
       },
@@ -149,10 +149,13 @@
         "id": { "type": "string", "maxLength": 260 },
         "taskId": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
+        "userHandle": { "type": "string", "maxLength": 40 },
         "taskTitle": { "type": "string", "maxLength": 100 },
         "rewardPoints": { "type": "number" },
         "verificationProof": { "type": "string", "maxLength": 240 },
-        "status": { "type": "string", "enum": ["claimed"] }
+        "reviewNote": { "type": "string", "maxLength": 240 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "claimed", "rejected"] }
       },
       "required": ["id", "taskId", "userId", "taskTitle", "rewardPoints", "status"]
     },

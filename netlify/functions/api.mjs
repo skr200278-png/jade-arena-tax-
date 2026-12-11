@@ -381,6 +381,68 @@ export async function handler(event) {
     });
   }
 
+  if (method === 'POST' && reqPath === '/api/tasks/verify-telegram-member') {
+    const decoded = await verifyBearerToken(event);
+    if (!decoded) {
+      return jsonResponse(401, {
+        ok: false,
+        checkedByApi: false,
+        verified: false,
+        error: 'Authentication required.',
+      });
+    }
+
+    const botToken = getTelegramBotToken();
+    const body = parseBody(event) || {};
+    const targetUrl = typeof body.targetUrl === 'string' ? body.targetUrl.trim() : '';
+    const telegramUserId =
+      typeof body.telegramUserId === 'string' ? body.telegramUserId.trim() : '';
+
+    if (!botToken || !targetUrl || !/^\d{5,15}$/.test(telegramUserId)) {
+      return jsonResponse(200, { ok: true, checkedByApi: false, verified: false });
+    }
+
+    let channelHandle = '';
+    try {
+      const parsed = new URL(targetUrl.startsWith('http') ? targetUrl : `https://${targetUrl}`);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 't.me' || host.endsWith('.t.me') || host === 'telegram.me') {
+        const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+        if (seg && !seg.startsWith('+') && seg.toLowerCase() !== 'joinchat') {
+          channelHandle = seg.replace(/^@/, '');
+        }
+      }
+    } catch {
+      return jsonResponse(200, { ok: true, checkedByApi: false, verified: false });
+    }
+
+    if (!channelHandle || !/^[a-zA-Z0-9_]{4,40}$/.test(channelHandle)) {
+      return jsonResponse(200, { ok: true, checkedByApi: false, verified: false });
+    }
+
+    try {
+      const url = `https://api.telegram.org/bot${botToken}/getChatMember?chat_id=${encodeURIComponent(`@${channelHandle}`)}&user_id=${encodeURIComponent(telegramUserId)}`;
+      const tgRes = await fetch(url);
+      const data = await tgRes.json();
+      if (!data.ok || !data.result?.status) {
+        return jsonResponse(200, { ok: true, checkedByApi: false, verified: false });
+      }
+      const status = data.result.status;
+      const isMember = ['creator', 'administrator', 'member', 'restricted'].includes(status);
+      return jsonResponse(200, {
+        ok: true,
+        checkedByApi: true,
+        verified: isMember,
+        status,
+        error: isMember
+          ? undefined
+          : `You have not joined @${channelHandle} yet. Join first, then tap Verify!`,
+      });
+    } catch {
+      return jsonResponse(200, { ok: true, checkedByApi: false, verified: false });
+    }
+  }
+
   if (method === 'POST' && reqPath === '/api/admin/verify') {
     const decoded = await verifyBearerToken(event);
     if (!decoded) {

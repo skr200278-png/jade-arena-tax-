@@ -1,20 +1,32 @@
 import { useState, type FormEvent } from 'react';
 import {
   Check,
+  Clock,
   Edit3,
   Eye,
   EyeOff,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { deleteTaskAsAdmin, saveTaskAsAdmin } from '../../services/adminService';
-import type { TaskCategory, TaskItem, TaskVerificationMethod } from '../../types';
+import {
+  deleteTaskAsAdmin,
+  reviewTaskClaimAsAdmin,
+  saveTaskAsAdmin,
+} from '../../services/adminService';
+import type {
+  TaskCategory,
+  TaskClaimItem,
+  TaskItem,
+  TaskVerificationMethod,
+} from '../../types';
 
 interface AdminTasksPanelProps {
   tasks: TaskItem[];
+  taskClaims?: TaskClaimItem[];
   adminUser: FirebaseUser;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -30,49 +42,98 @@ const TASK_CATEGORIES: TaskCategory[] = [
 ];
 
 const VERIFICATION_METHODS: Array<{ value: TaskVerificationMethod; label: string }> = [
-  { value: 'instant', label: 'Instant Verify' },
-  { value: 'link_visit', label: 'Social Follow / Link Visit' },
-  { value: 'code_quiz', label: 'Secret Code / Quiz' },
+  { value: 'link_visit', label: 'Auto Social / Telegram Link Check' },
+  { value: 'code_quiz', label: 'Secret Code / Quiz (Auto Check)' },
   { value: 'play_count', label: 'Min Games Played' },
+  { value: 'instant', label: 'Instant Verify' },
+  { value: 'manual_review', label: 'Social Proof (Admin Approves)' },
 ];
 
-const SOCIAL_PRESETS = [
+const SOCIAL_PRESETS: Array<{
+  label: string;
+  title: string;
+  description: string;
+  instructions: string;
+  placeholder: string;
+  reward: string;
+  category: TaskCategory;
+  verificationMethod: TaskVerificationMethod;
+}> = [
   {
     label: 'Facebook Follow',
     title: 'Follow Our Facebook Page',
-    description: 'Open our official Facebook page, tap Follow, and return to claim your reward.',
-    instructions: 'Tap Follow Page, like/follow on Facebook, and wait 8s to verify.',
+    description: 'Open our official Facebook page, tap Follow, and enter your FB name to verify.',
+    instructions: 'Follow on Facebook, stay 6s+, then enter your FB profile name.',
     placeholder: 'https://facebook.com/yourpage',
     reward: '40',
+    category: 'Social',
+    verificationMethod: 'link_visit',
+  },
+  {
+    label: 'Like & Comment Post',
+    title: 'Like & Comment on Latest Post',
+    description: 'Open our featured post, drop a like & comment, and submit your profile name.',
+    instructions: 'Like + comment on the post, wait 12s, and enter your @username.',
+    placeholder: 'https://facebook.com/yourpage/posts/123',
+    reward: '35',
+    category: 'Social',
+    verificationMethod: 'link_visit',
+  },
+  {
+    label: 'Video / Post Code',
+    title: 'Watch Video & Enter Secret Code',
+    description: 'Find the hidden 6-letter code inside today’s YouTube Short or Telegram post.',
+    instructions: 'Watch the video or read the post carefully and enter the secret code below.',
+    placeholder: 'JADE77',
+    reward: '55',
+    category: 'Quiz',
+    verificationMethod: 'code_quiz',
   },
   {
     label: 'YouTube Subscribe',
     title: 'Subscribe on YouTube',
-    description: 'Subscribe to our official YouTube channel and stay updated with reward drops.',
-    instructions: 'Tap Subscribe, turn on notifications on YouTube, then claim.',
+    description: 'Subscribe to our YouTube channel and enter your channel @handle to verify.',
+    instructions: 'Subscribe on YouTube, stay 6s+, then enter your @handle.',
     placeholder: 'https://youtube.com/@yourchannel',
     reward: '50',
+    category: 'Social',
+    verificationMethod: 'link_visit',
   },
   {
     label: 'Telegram Join',
     title: 'Join Official Telegram Channel',
-    description: 'Join our Telegram community channel for live announcements and gift codes.',
-    instructions: 'Tap Join Channel on Telegram and wait 8s to verify membership.',
+    description: 'Join our Telegram channel for updates & bonus gift codes.',
+    instructions: 'Join the Telegram channel, then tap Verify & Claim.',
     placeholder: 'https://t.me/yourchannel',
     reward: '45',
+    category: 'Social',
+    verificationMethod: 'link_visit',
   },
   {
     label: 'TikTok Follow',
     title: 'Follow on TikTok',
-    description: 'Follow our official TikTok profile and check out our latest clips.',
-    instructions: 'Tap Follow Profile on TikTok and wait 8s to claim your bonus.',
+    description: 'Follow our TikTok profile and enter your TikTok @username to verify.',
+    instructions: 'Follow on TikTok, stay 6s+, and enter your @username.',
     placeholder: 'https://tiktok.com/@yourprofile',
     reward: '40',
+    category: 'Social',
+    verificationMethod: 'link_visit',
+  },
+  {
+    label: 'Daily Ad Bonus',
+    title: 'Daily Sponsor Ad Check',
+    description: 'Watch one short sponsor ad to unlock today’s bonus points.',
+    instructions: 'Tap Watch Ad & Claim and view the ad completely.',
+    placeholder: '',
+    reward: '30',
+    category: 'Sponsored',
+    verificationMethod: 'instant',
   },
 ];
 
 export function AdminTasksPanel({
   tasks,
+  taskClaims = [],
   adminUser,
   onRefresh,
   onToast,
@@ -134,6 +195,26 @@ export function AdminTasksPanel({
     setShowForm(true);
   };
 
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const pendingProofs = taskClaims.filter((c) => c.status === 'pending');
+
+  const handleReviewClaim = async (claim: TaskClaimItem, approve: boolean) => {
+    setReviewingId(claim.id);
+    try {
+      await reviewTaskClaimAsAdmin({ claim, approve, adminUser });
+      await onRefresh();
+      onToast(
+        approve
+          ? `Approved +${claim.rewardPoints} PTS for ${claim.userHandle || claim.userId}`
+          : `Rejected proof from ${claim.userHandle || claim.userId} (0 PTS)`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to review submission');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -143,7 +224,7 @@ export function AdminTasksPanel({
     }
     const pts = Math.max(0, Math.min(1000, Number(rewardPoints) || 0));
     let normalizedTarget = verificationTarget.trim();
-    if (verificationMethod === 'link_visit') {
+    if (verificationMethod === 'link_visit' || verificationMethod === 'manual_review') {
       if (!normalizedTarget) {
         setErrorMsg('Please enter the Facebook, YouTube, Telegram, TikTok, or partner URL.');
         return;
@@ -248,6 +329,67 @@ export function AdminTasksPanel({
         />
       </div>
 
+      {pendingProofs.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Clock className="h-4 w-4 text-amber-300" />
+              <h3 className="font-display text-xs font-bold text-amber-200">
+                Pending Social Proofs ({pendingProofs.length})
+              </h3>
+            </div>
+            <span className="text-[10px] text-amber-200/80">
+              Coins stay locked until Approved
+            </span>
+          </div>
+          <div className="space-y-2">
+            {pendingProofs.map((claim) => (
+              <div
+                key={claim.id}
+                className="rounded-xl border border-white/10 bg-[#0A1324] p-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-white">
+                      {claim.taskTitle}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-300">
+                      Player: <span className="font-semibold text-emerald-300">{claim.userHandle || claim.userId}</span>
+                    </p>
+                    <p className="mt-0.5 break-all text-[11px] text-amber-200">
+                      Proof: {claim.verificationProof || 'N/A'}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-bold text-amber-400">
+                    +{claim.rewardPoints}
+                  </span>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={reviewingId === claim.id}
+                    onClick={() => void handleReviewClaim(claim, true)}
+                    className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 text-[11px] font-bold text-slate-950 disabled:opacity-50"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Approve (+{claim.rewardPoints})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewingId === claim.id}
+                    onClick={() => void handleReviewClaim(claim, false)}
+                    className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 text-[11px] font-bold text-rose-200 disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Reject (0 PTS)
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2.5">
         {filtered.length === 0 ? (
           <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-6 text-center text-xs text-slate-400">
@@ -339,7 +481,7 @@ export function AdminTasksPanel({
               {!editing && (
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold text-emerald-300">
-                    Quick Social Follow Presets
+                    Quick Social &amp; Daily Task Presets
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {SOCIAL_PRESETS.map((preset) => (
@@ -349,8 +491,8 @@ export function AdminTasksPanel({
                         onClick={() => {
                           setTitle(preset.title);
                           setDescription(preset.description);
-                          setCategory('Social');
-                          setVerificationMethod('link_visit');
+                          setCategory(preset.category);
+                          setVerificationMethod(preset.verificationMethod);
                           setInstructions(preset.instructions);
                           setRewardPoints(preset.reward);
                           setVerificationTarget(preset.placeholder);
@@ -428,8 +570,8 @@ export function AdminTasksPanel({
               {verificationMethod !== 'instant' && (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-300">
-                    {verificationMethod === 'link_visit'
-                      ? 'Social Page / Channel Link (Facebook, YouTube, Telegram, TikTok)'
+                    {verificationMethod === 'link_visit' || verificationMethod === 'manual_review'
+                      ? 'Social Page / Post / Channel Link (Facebook, YouTube, Telegram, TikTok)'
                       : verificationMethod === 'code_quiz'
                         ? 'Expected Verification Code'
                         : 'Minimum Games Played Required'}
@@ -439,7 +581,7 @@ export function AdminTasksPanel({
                     value={verificationTarget}
                     onChange={(e) => setVerificationTarget(e.target.value)}
                     placeholder={
-                      verificationMethod === 'link_visit'
+                      verificationMethod === 'link_visit' || verificationMethod === 'manual_review'
                         ? 'https://facebook.com/yourpage or https://t.me/yourchannel'
                         : verificationMethod === 'code_quiz'
                           ? 'JADE2026'

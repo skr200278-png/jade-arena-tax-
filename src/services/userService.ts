@@ -567,8 +567,9 @@ export async function claimDailyCheckin(
 export async function claimTaskReward(
   user: UserProfile,
   task: TaskItem,
-  verificationProof: string
-): Promise<number> {
+  verificationProof: string,
+  forcePending = false
+): Promise<{ status: 'claimed' | 'pending'; award: number }> {
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
@@ -598,10 +599,9 @@ export async function claimTaskReward(
     }
   }
 
+  const requiresReview = task.verificationMethod === 'manual_review' || forcePending;
   const claimId = `${task.id}_${user.uid}`;
-  const ledgerId = makeId('led');
   const award = Math.min(1000, task.rewardPoints);
-  const newBalance = user.balance + award;
 
   try {
     const existingClaimSnap = await getDocs(
@@ -613,14 +613,39 @@ export async function claimTaskReward(
       )
     );
     if (!existingClaimSnap.empty) {
+      const prev = existingClaimSnap.docs[0].data() as TaskClaimItem;
+      if (prev.status === 'pending') {
+        throw new Error('Your proof is already submitted and waiting for Admin review.');
+      }
+      if (prev.status === 'rejected') {
+        throw new Error(prev.reviewNote || 'This task submission was rejected by Admin.');
+      }
       throw new Error('You have already claimed this task.');
     }
 
+    if (requiresReview) {
+      await setDoc(doc(db, 'task_claims', claimId), {
+        id: claimId,
+        taskId: task.id,
+        userId: user.uid,
+        userHandle: user.handle.slice(0, 40),
+        taskTitle: task.title.slice(0, 100),
+        rewardPoints: award,
+        verificationProof: verificationProof.slice(0, 240),
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
+      return { status: 'pending', award: 0 };
+    }
+
+    const ledgerId = makeId('led');
+    const newBalance = user.balance + award;
     const batch = writeBatch(db);
     batch.set(doc(db, 'task_claims', claimId), {
       id: claimId,
       taskId: task.id,
       userId: user.uid,
+      userHandle: user.handle.slice(0, 40),
       taskTitle: task.title.slice(0, 100),
       rewardPoints: award,
       verificationProof: verificationProof.slice(0, 240),
@@ -651,7 +676,7 @@ export async function claimTaskReward(
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
-    return award;
+    return { status: 'claimed', award };
   } catch (err) {
     if (err instanceof Error && !err.message.includes('permission')) {
       throw err;

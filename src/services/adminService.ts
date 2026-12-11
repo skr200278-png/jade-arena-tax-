@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   orderBy,
   query,
@@ -517,6 +518,104 @@ export async function deleteTaskAsAdmin(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tasks/${task.id}`);
+  }
+}
+
+export async function listTaskClaimsForAdmin(): Promise<TaskClaimItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'task_claims'), orderBy('createdAt', 'desc'), limit(100))
+    );
+    return snap.docs.map((d) => d.data() as TaskClaimItem);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'task_claims');
+  }
+}
+
+export async function reviewTaskClaimAsAdmin(params: {
+  claim: TaskClaimItem;
+  approve: boolean;
+  adminUser: FirebaseUser;
+  note?: string;
+}): Promise<void> {
+  const { claim, approve, adminUser, note } = params;
+  if (claim.status !== 'pending') {
+    throw new Error('This task submission has already been reviewed.');
+  }
+
+  try {
+    if (!approve) {
+      await updateDoc(doc(db, 'task_claims', claim.id), {
+        status: 'rejected',
+        reviewNote: (note || 'Follow / Like / Comment was not found on our page').slice(0, 240),
+        reviewedBy: adminUser.uid,
+        reviewedAt: serverTimestamp(),
+      });
+      await writeAdminLog({
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email || 'admin',
+        action: 'REJECT_TASK_PROOF',
+        targetCollection: 'task_claims',
+        targetId: claim.id,
+        summary: `Rejected proof for "${claim.taskTitle}" (${claim.userHandle || claim.userId})`,
+      });
+      return;
+    }
+
+    const userSnap = await getDoc(doc(db, 'users', claim.userId));
+    if (!userSnap.exists()) {
+      throw new Error('Player account no longer exists.');
+    }
+    const targetUser = userSnap.data() as UserProfile;
+    const award = Math.max(0, Math.min(1000, claim.rewardPoints));
+    const ledgerId = makeId('led');
+    const newBalance = targetUser.balance + award;
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'task_claims', claim.id), {
+      status: 'claimed',
+      reviewNote: (note || 'Verified by Admin').slice(0, 240),
+      reviewedBy: adminUser.uid,
+      reviewedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'tasks', claim.taskId), {
+      claimCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: targetUser.uid,
+      userHandle: targetUser.handle,
+      type: 'task',
+      amount: award,
+      balanceAfter: newBalance,
+      title: claim.taskTitle.slice(0, 120),
+      subtitle: 'Social proof verified by Admin',
+      referenceId: claim.id,
+      actorId: adminUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', targetUser.uid), {
+      balance: newBalance,
+      xp: targetUser.xp + 75,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'APPROVE_TASK_PROOF',
+      targetCollection: 'task_claims',
+      targetId: claim.id,
+      summary: `Approved +${award} PTS for "${claim.taskTitle}" (${targetUser.handle})`,
+    });
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('permission')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `task_claims/${claim.id}`);
   }
 }
 
