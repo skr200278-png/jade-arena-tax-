@@ -46,6 +46,9 @@ const TEMPLATE_OPTIONS: Array<{ value: GameTemplateType; label: string }> = [
   { value: 'spin_wheel', label: 'Spin Wheel' },
   { value: 'word_puzzle', label: 'Word Puzzle' },
   { value: 'mini_farm_life', label: 'Mini Farm Life (Level + Ads)' },
+  { value: 'mining_tycoon', label: 'Mining Tycoon (Idle + Ads)' },
+  { value: 'fish_catcher', label: 'Fish Catcher (Deep Sea + Ads)' },
+  { value: 'tower_builder', label: 'Tower Builder (Skyscraper + Ads)' },
 ];
 
 export function AdminGamesPanel({

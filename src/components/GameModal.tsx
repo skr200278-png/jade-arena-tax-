@@ -24,6 +24,8 @@ import {
 import { showMonetagRewardedAd } from '../lib/monetag';
 import { GameArtwork } from './GameArtwork';
 import { MiniFarmLifeGame } from './MiniFarmLifeGame';
+import { MiningTycoonGame } from './MiningTycoonGame';
+import { FishCatcherGame } from './FishCatcherGame';
 
 interface GameModalProps {
   game: GameItem | null;
@@ -252,6 +254,32 @@ export function GameModal({
       case 'mini_farm_life':
         return (
           <MiniFarmLifeGame
+            userKey={telegramUserId || 'guest'}
+            rewardPoints={game.rewardPoints}
+            maxRewardLimit={game.maxRewardLimit}
+            soundEnabled={soundEnabled}
+            monetagZoneId={monetagZoneId}
+            adsGramBlockId={adsGramBlockId}
+            telegramUserId={telegramUserId}
+            onFinish={finishGame}
+          />
+        );
+      case 'mining_tycoon':
+        return (
+          <MiningTycoonGame
+            userKey={telegramUserId || 'guest'}
+            rewardPoints={game.rewardPoints}
+            maxRewardLimit={game.maxRewardLimit}
+            soundEnabled={soundEnabled}
+            monetagZoneId={monetagZoneId}
+            adsGramBlockId={adsGramBlockId}
+            telegramUserId={telegramUserId}
+            onFinish={finishGame}
+          />
+        );
+      case 'fish_catcher':
+        return (
+          <FishCatcherGame
             userKey={telegramUserId || 'guest'}
             rewardPoints={game.rewardPoints}
             maxRewardLimit={game.maxRewardLimit}

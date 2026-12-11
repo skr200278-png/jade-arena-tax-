@@ -14,7 +14,10 @@ export type GameTemplateType =
   | 'tap_challenge'
   | 'spin_wheel'
   | 'word_puzzle'
-  | 'mini_farm_life';
+  | 'mini_farm_life'
+  | 'mining_tycoon'
+  | 'fish_catcher'
+  | 'tower_builder';
 
 export interface QuizQuestionConfig {
   question: string;
