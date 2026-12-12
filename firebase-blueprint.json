@@ -20,6 +20,8 @@
         "gamesPlayed": { "type": "number" },
         "bestStreak": { "type": "number" },
         "balance": { "type": "number" },
+        "adsWatchedCount": { "type": "number" },
+        "nonAdEarned": { "type": "number" },
         "lastDailyClaimDate": { "type": "string", "maxLength": 20 },
         "lastLedgerId": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "enum": ["active", "suspended"] },
@@ -135,7 +137,7 @@
         "endDate": { "type": "string", "maxLength": 20 },
         "maxClaims": { "type": "number" },
         "claimCount": { "type": "number" },
-        "verificationMethod": { "type": "string", "enum": ["instant", "link_visit", "code_quiz", "play_count", "manual_review"] },
+        "verificationMethod": { "type": "string", "enum": ["instant", "link_visit", "code_quiz", "play_count", "ad_count", "manual_review"] },
         "verificationTarget": { "type": "string", "maxLength": 500 },
         "active": { "type": "boolean" }
       },
@@ -167,7 +169,7 @@
         "id": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "userHandle": { "type": "string", "maxLength": 40 },
-        "type": { "type": "string", "enum": ["game", "task", "daily", "referral", "withdrawal", "admin_credit", "admin_debit", "custom_entry", "custom_prize"] },
+        "type": { "type": "string", "enum": ["game", "task", "daily", "ad_watch", "referral", "withdrawal", "admin_credit", "admin_debit", "custom_entry", "custom_prize"] },
         "amount": { "type": "number" },
         "balanceAfter": { "type": "number" },
         "title": { "type": "string", "maxLength": 120 },
@@ -188,7 +190,7 @@
         "referredUid": { "type": "string", "maxLength": 128 },
         "referredHandle": { "type": "string", "maxLength": 40 },
         "bonusPoints": { "type": "number" },
-        "status": { "type": "string", "enum": ["qualified", "credited", "flagged"] },
+        "status": { "type": "string", "enum": ["pending", "qualified", "credited", "flagged"] },
         "suspiciousReason": { "type": "string", "maxLength": 240 }
       },
       "required": ["id", "referrerUid", "referrerCode", "referredUid", "bonusPoints", "status"]

@@ -20,8 +20,13 @@ import { auth } from '../lib/firebase';
 import { isWithinAdCooldown } from '../lib/adGuard';
 import { showInGameRewardedAd } from '../lib/adsgram';
 import { openSafeExternalLink, triggerTelegramHaptic } from '../lib/telegram';
-import { todayDateString } from '../services/userService';
+import {
+  getUserNonAdEarned,
+  MAX_NON_AD_COINS,
+  todayDateString,
+} from '../services/userService';
 import type { TaskCategory, TaskClaimItem, TaskItem, UserProfile } from '../types';
+import { VideoBoostersCard } from './VideoBoostersCard';
 
 interface TasksViewProps {
   profile: UserProfile | null;
@@ -31,7 +36,19 @@ interface TasksViewProps {
   adFree?: boolean;
   monetagZoneId?: string;
   adsGramBlockId?: string;
-  onClaimTask: (task: TaskItem, proof: string, forcePending?: boolean) => Promise<void>;
+  chestCount: number;
+  spinCount: number;
+  chestCooldownSec: number;
+  spinCooldownSec: number;
+  busyBooster: 'chest' | 'spin' | null;
+  onOpenChest: () => Promise<boolean>;
+  onSpinWheel: (bonusXp: number) => Promise<boolean>;
+  onClaimTask: (
+    task: TaskItem,
+    proof: string,
+    forcePending?: boolean,
+    watchedClaimAd?: boolean
+  ) => Promise<void>;
   onSignIn: () => void;
 }
 
@@ -91,7 +108,11 @@ function extractHandleFromUrl(rawUrl: string): string {
 }
 
 function detectSocialPlatform(task: TaskItem): SocialPlatformMeta | null {
-  if (task.verificationMethod === 'code_quiz' || task.verificationMethod === 'play_count') {
+  if (
+    task.verificationMethod === 'code_quiz' ||
+    task.verificationMethod === 'play_count' ||
+    task.verificationMethod === 'ad_count'
+  ) {
     return null;
   }
   const url = (task.verificationTarget || '').trim();
@@ -229,19 +250,22 @@ function CategoryIcon({ category }: { category: TaskCategory }) {
   }
 }
 
-function shouldMonetizeTaskClaim(task: TaskItem): boolean {
-  if (task.category === 'Sponsored' || task.category === 'Social') return true;
-  const hay = `${task.title} ${task.description}`.toLowerCase();
-  if (
-    task.verificationMethod === 'link_visit' ||
-    task.verificationMethod === 'manual_review' ||
-    hay.includes('watch ad') ||
-    hay.includes('rewarded ad') ||
-    hay.includes('bonus ad')
-  ) {
-    return true;
+function shouldMonetizeTaskClaim(): boolean {
+  return true;
+}
+
+const VISIT_STORAGE_KEY = 'jadearena_task_visits_v1';
+
+function readStoredVisits(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.sessionStorage.getItem(VISIT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
   }
-  return false;
 }
 
 export function TasksView({
@@ -252,13 +276,20 @@ export function TasksView({
   adFree = false,
   monetagZoneId,
   adsGramBlockId,
+  chestCount,
+  spinCount,
+  chestCooldownSec,
+  spinCooldownSec,
+  busyBooster,
+  onOpenChest,
+  onSpinWheel,
   onClaimTask,
   onSignIn,
 }: TasksViewProps) {
   const [filter, setFilter] = useState<'All' | TaskCategory>('All');
   const [codeInputs, setCodeInputs] = useState<Record<string, string>>({});
   const [proofInputs, setProofInputs] = useState<Record<string, string>>({});
-  const [visitStartedAt, setVisitStartedAt] = useState<Record<string, number>>({});
+  const [visitStartedAt, setVisitStartedAt] = useState<Record<string, number>>(readStoredVisits);
   const [adFallbackTasks, setAdFallbackTasks] = useState<Record<string, boolean>>({});
   const [nowTs, setNowTs] = useState(() => Date.now());
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
@@ -267,6 +298,15 @@ export function TasksView({
 
   const activeTaskIdRef = useRef<string | null>(null);
   const leftAppAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.sessionStorage.setItem(VISIT_STORAGE_KEY, JSON.stringify(visitStartedAt));
+    } catch {
+      // Ignore storage write failure
+    }
+  }, [visitStartedAt]);
 
   // Tick timer while any link-visit verification countdown is active
   useEffect(() => {
@@ -323,6 +363,10 @@ export function TasksView({
   }, []);
 
   const today = todayDateString();
+  const adsWatched = profile?.adsWatchedCount ?? 0;
+  const nonAdEarned = profile ? getUserNonAdEarned(profile) : 0;
+  const isAdOnlyPhase = nonAdEarned >= MAX_NON_AD_COINS;
+
   const visibleTasks =
     filter === 'All' ? tasks : tasks.filter((t) => t.category === filter);
 
@@ -401,7 +445,9 @@ export function TasksView({
     const socialMeta = detectSocialPlatform(task);
     const isTelegramLink = socialMeta?.platform === 'Telegram';
     const isLinkFlow =
-      task.verificationMethod === 'link_visit' || task.verificationMethod === 'manual_review';
+      task.verificationMethod === 'link_visit' ||
+      task.verificationMethod === 'manual_review' ||
+      Boolean(socialMeta);
 
     if (isLinkFlow) {
       const targetUrl = normalizeHttpUrl(task.verificationTarget);
@@ -424,7 +470,7 @@ export function TasksView({
       task.verificationMethod === 'code_quiz'
         ? codeInputs[task.id] || ''
         : 'verified';
-    const forcePending = task.verificationMethod === 'manual_review';
+    let forcePending = task.verificationMethod === 'manual_review';
 
     try {
       setBusyId(task.id);
@@ -447,47 +493,52 @@ export function TasksView({
           const submittedHandle = (proofInputs[task.id] || '').trim();
           if (submittedHandle.length < 3) {
             setErrorMsg(
-              `${socialMeta?.proofLabel || 'Enter the @username or profile name you used'} (min 3 characters) to verify!`
+              `${socialMeta?.proofLabel || 'Enter the @username or profile name you used'} (min 3 characters) to send to Admin!`
             );
             return;
           }
-          proof = `${socialMeta?.platform || 'Social'}:${submittedHandle}`.slice(0, 200);
+          proof = `${socialMeta?.platform || 'Social'}: ${submittedHandle}`.slice(0, 200);
+          // All non-Telegram social tasks and unverified links go to Admin for approval
+          forcePending = true;
         }
-      } else if (task.verificationMethod === 'manual_review') {
-        const submittedHandle = (proofInputs[task.id] || '').trim();
-        if (submittedHandle.length < 3) {
-          setErrorMsg('Please enter your profile name or proof (min 3 characters) before submitting.');
-          return;
-        }
-        proof = submittedHandle.slice(0, 200);
       }
 
-      // Monetize task completion via AdsGram/Monetag when eligible and not in cooldown
+      // Monetize task completion via Monetag when eligible and not in cooldown
+      const strictAdTask =
+        isAdOnlyPhase ||
+        task.category === 'Sponsored' ||
+        task.verificationMethod === 'ad_count' ||
+        task.title.toLowerCase().includes('watch ad');
+
       const needsAdForIncome =
         !adFree &&
-        shouldMonetizeTaskClaim(task) &&
-        !adFallbackTasks[task.id] &&
+        shouldMonetizeTaskClaim() &&
+        (strictAdTask || !adFallbackTasks[task.id]) &&
         !isWithinAdCooldown();
 
+      let watchedClaimAd = false;
       if (needsAdForIncome) {
         const adRes = await showInGameRewardedAd({
           adsGramBlockId,
           monetagZoneId,
-          ymid: profile.telegramId || profile.uid,
+          ymid: `${profile.telegramId || profile.uid}_t_${adsWatched + 1}`,
           adFree,
         });
         if (!adRes.ok) {
-          if (adRes.reason === 'skipped') {
-            setErrorMsg('Watch the quick verification ad completely to submit.');
+          if (adRes.reason === 'skipped' || strictAdTask) {
+            setErrorMsg(
+              adRes.message || 'Watch the full verification ad without skipping to submit.'
+            );
             return;
           }
           setAdFallbackTasks((prev) => ({ ...prev, [task.id]: true }));
           setErrorMsg('Ad unavailable on this connection. Tap Submit once more to continue.');
           return;
         }
+        watchedClaimAd = adRes.provider !== 'Admin Ad-Free';
       }
 
-      await onClaimTask(task, proof, forcePending);
+      await onClaimTask(task, proof, forcePending, watchedClaimAd);
     } catch (err) {
       let msg = err instanceof Error ? err.message : 'Unable to claim task.';
       if (msg.startsWith('{')) {
@@ -552,6 +603,26 @@ export function TasksView({
         })}
       </div>
 
+      {/* Instant Video Boosters (Mystery Chest & Lucky Video Spin) */}
+      <VideoBoostersCard
+        signedIn={Boolean(profile)}
+        adFree={adFree}
+        chestCount={chestCount}
+        spinCount={spinCount}
+        chestCooldownSec={chestCooldownSec}
+        spinCooldownSec={spinCooldownSec}
+        busySource={busyBooster}
+        onOpenChest={onOpenChest}
+        onSpinWheel={onSpinWheel}
+        onSignIn={onSignIn}
+      />
+
+      {isAdOnlyPhase && (
+        <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+          Fast-Start 1,000 PTS cap reached! Use Mystery Chest, Lucky Spin, Watch Ad &amp; Claim Ads to earn strictly +1 PTS per completed video toward 2,000 PTS.
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
@@ -579,9 +650,17 @@ export function TasksView({
             const isExpired = Boolean(task.endDate && today > task.endDate);
             const outOfWindow = isUpcoming || isExpired;
 
+            const isAdQuest = task.verificationMethod === 'ad_count';
+            const adQuestTarget = isAdQuest
+              ? Math.max(1, Number(task.verificationTarget || '1'))
+              : 0;
+            const adQuestReady = !isAdQuest || adsWatched >= adQuestTarget;
+
+            const socialMeta = detectSocialPlatform(task);
             const isLinkMethod =
               task.verificationMethod === 'link_visit' ||
-              task.verificationMethod === 'manual_review';
+              task.verificationMethod === 'manual_review' ||
+              Boolean(socialMeta);
             const hasTargetLink = isLinkMethod && Boolean(normalizeHttpUrl(task.verificationTarget));
             const remainingSec =
               isLinkMethod && hasTargetLink
@@ -610,13 +689,19 @@ export function TasksView({
               100,
               Math.round((task.claimCount / Math.max(1, task.maxClaims)) * 100)
             );
-            const socialMeta = detectSocialPlatform(task);
-            const requiresAdminReview = task.verificationMethod === 'manual_review';
+            const requiresAdminReview =
+              task.verificationMethod === 'manual_review' ||
+              (Boolean(socialMeta) && socialMeta?.platform !== 'Telegram');
             const showPhoto = Boolean(task.imageUrl && !imgFailed[task.id]);
+            const strictAdTask =
+              isAdOnlyPhase ||
+              task.category === 'Sponsored' ||
+              isAdQuest ||
+              task.title.toLowerCase().includes('watch ad');
             const monetizedClaim =
               !adFree &&
-              shouldMonetizeTaskClaim(task) &&
-              !adFallbackTasks[task.id] &&
+              shouldMonetizeTaskClaim() &&
+              (strictAdTask || !adFallbackTasks[task.id]) &&
               !isWithinAdCooldown();
 
             return (
@@ -680,47 +765,58 @@ export function TasksView({
                   </div>
                 </div>
 
-                {/* Social Follow / Post Engagement Profile Card */}
-                {socialMeta && hasTargetLink && !hasSubmission && !outOfWindow && (
+                {/* Social Follow / Post Engagement Profile Card + Always-Visible Name Input */}
+                {(socialMeta || isLinkMethod) && !hasSubmission && !outOfWindow && (
                   <div className="mt-3 space-y-2">
-                    <div
-                      className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 ${socialMeta.borderClass}`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${socialMeta.gradientClass}`}
-                        >
-                          <PlatformGlyph platform={socialMeta.platform} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1">
-                            <span className="truncate text-xs font-bold text-white">
-                              {socialMeta.handle}
-                            </span>
-                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          </div>
-                          <p className="truncate text-[10px] text-slate-300">
-                            {socialMeta.badgeLabel} ·{' '}
-                            {requiresAdminReview
-                              ? 'Admin verifies follow/like before payout'
-                              : 'Open, complete action & stay 6s+'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenVisitLink(task)}
-                        className={`flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-transform active:scale-95 ${socialMeta.buttonClass}`}
+                    {socialMeta && hasTargetLink && (
+                      <div
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 ${socialMeta.borderClass}`}
                       >
-                        <UserPlus className="h-3 w-3" />
-                        {remainingSec !== null ? 'Open Again' : socialMeta.actionLabel}
-                      </button>
-                    </div>
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${socialMeta.gradientClass}`}
+                          >
+                            <PlatformGlyph platform={socialMeta.platform} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="truncate text-xs font-bold text-white">
+                                {socialMeta.handle}
+                              </span>
+                              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            </div>
+                            <p className="truncate text-[10px] text-slate-300">
+                              {socialMeta.badgeLabel} ·{' '}
+                              {requiresAdminReview
+                                ? 'Admin checks your name & approves coins'
+                                : 'Open, join & return to verify'}
+                            </p>
+                          </div>
+                        </div>
 
-                    {/* Handle / Profile Verification Input once user visits */}
-                    {remainingSec !== null && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenVisitLink(task)}
+                          className={`flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold transition-transform active:scale-95 ${socialMeta.buttonClass}`}
+                        >
+                          <UserPlus className="h-3 w-3" />
+                          {remainingSec !== null ? 'Open Again' : socialMeta.actionLabel}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Always-Visible Name / @username Input Box for Admin Verification */}
+                    <div>
+                      <label
+                        htmlFor={`proof-input-${task.id}`}
+                        className="mb-1 block text-[11px] font-medium text-emerald-300/90"
+                      >
+                        {socialMeta
+                          ? `${socialMeta.platform} Name / @username (for Admin check)`
+                          : 'Your Profile Name / Proof (for Admin check)'}
+                      </label>
                       <input
+                        id={`proof-input-${task.id}`}
                         type="text"
                         value={proofInputs[task.id] || ''}
                         onChange={(e) =>
@@ -729,11 +825,17 @@ export function TasksView({
                             [task.id]: e.target.value,
                           }))
                         }
-                        placeholder={socialMeta.proofLabel}
-                        aria-label={socialMeta.proofLabel}
-                        className="min-h-[38px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                        placeholder={
+                          socialMeta?.proofLabel ||
+                          'Enter your profile name or @username used'
+                        }
+                        aria-label={
+                          socialMeta?.proofLabel ||
+                          'Enter your profile name or @username'
+                        }
+                        className="min-h-[40px] w-full rounded-xl border border-emerald-400/25 bg-[#081020] px-3 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
                       />
-                    )}
+                    </div>
                   </div>
                 )}
 
@@ -777,16 +879,28 @@ export function TasksView({
                             ? 'Pending Review'
                             : isRejected
                               ? 'Rejected'
-                              : 'Claims'}
+                              : isAdQuest
+                                ? 'Your Videos'
+                                : 'Claims'}
                       </span>
                       <span className="font-mono font-semibold text-slate-300 tabular-nums">
-                        {task.claimCount}/{task.maxClaims}
+                        {isAdQuest
+                          ? `${Math.min(adsWatched, adQuestTarget)}/${adQuestTarget}`
+                          : `${task.claimCount}/${task.maxClaims}`}
                       </span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-[#070D19]">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-400"
-                        style={{ width: `${isClaimed ? 100 : quotaPct}%` }}
+                        style={{
+                          width: `${
+                            isClaimed
+                              ? 100
+                              : isAdQuest
+                                ? Math.min(100, Math.round((adsWatched / adQuestTarget) * 100))
+                                : quotaPct
+                          }%`,
+                        }}
                       />
                     </div>
                   </div>
@@ -798,6 +912,7 @@ export function TasksView({
                       quotaReached ||
                       outOfWindow ||
                       isVerifyingVisit ||
+                      (isAdQuest && !adQuestReady) ||
                       busyId === task.id
                     }
                     onClick={() => handleAction(task)}
@@ -808,7 +923,7 @@ export function TasksView({
                           ? 'border border-amber-400/35 bg-amber-500/15 text-amber-200'
                           : isRejected
                             ? 'border border-rose-500/30 bg-rose-500/10 text-rose-300'
-                            : quotaReached || outOfWindow
+                            : quotaReached || outOfWindow || (isAdQuest && !adQuestReady)
                               ? 'border border-white/10 bg-white/5 text-slate-500'
                               : isVerifyingVisit
                                 ? 'border border-amber-400/35 bg-amber-500/15 text-amber-200'
@@ -835,6 +950,8 @@ export function TasksView({
                       'Expired'
                     ) : quotaReached ? (
                       'Full'
+                    ) : isAdQuest && !adQuestReady ? (
+                      `${Math.min(adsWatched, adQuestTarget)}/${adQuestTarget} Ads`
                     ) : busyId === task.id ? (
                       'Verifying...'
                     ) : isVerifyingVisit ? (

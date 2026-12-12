@@ -3,17 +3,21 @@ import {
   Check,
   Clock,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
+import { openSafeExternalLink } from '../../lib/telegram';
 import {
   deleteTaskAsAdmin,
+  publishVideoQuestTasksIfNeeded,
   reviewTaskClaimAsAdmin,
   saveTaskAsAdmin,
 } from '../../services/adminService';
@@ -42,6 +46,7 @@ const TASK_CATEGORIES: TaskCategory[] = [
 ];
 
 const VERIFICATION_METHODS: Array<{ value: TaskVerificationMethod; label: string }> = [
+  { value: 'ad_count', label: 'Video Ad Count Milestone' },
   { value: 'link_visit', label: 'Auto Social / Telegram Link Check' },
   { value: 'code_quiz', label: 'Secret Code / Quiz (Auto Check)' },
   { value: 'play_count', label: 'Min Games Played' },
@@ -62,22 +67,22 @@ const SOCIAL_PRESETS: Array<{
   {
     label: 'Facebook Follow',
     title: 'Follow Our Facebook Page',
-    description: 'Open our official Facebook page, tap Follow, and enter your FB name to verify.',
-    instructions: 'Follow on Facebook, stay 6s+, then enter your FB profile name.',
+    description: 'Open our official Facebook page, tap Follow, and enter your FB name for Admin check.',
+    instructions: 'Follow on Facebook, enter your FB profile name below, then submit for Admin approval.',
     placeholder: 'https://facebook.com/yourpage',
     reward: '40',
     category: 'Social',
-    verificationMethod: 'link_visit',
+    verificationMethod: 'manual_review',
   },
   {
     label: 'Like & Comment Post',
     title: 'Like & Comment on Latest Post',
-    description: 'Open our featured post, drop a like & comment, and submit your profile name.',
-    instructions: 'Like + comment on the post, wait 12s, and enter your @username.',
+    description: 'Open our featured post, drop a like & comment, and submit your profile name for Admin check.',
+    instructions: 'Like + comment on the post, enter your @username below, and submit for Admin approval.',
     placeholder: 'https://facebook.com/yourpage/posts/123',
     reward: '35',
     category: 'Social',
-    verificationMethod: 'link_visit',
+    verificationMethod: 'manual_review',
   },
   {
     label: 'Video / Post Code',
@@ -92,18 +97,18 @@ const SOCIAL_PRESETS: Array<{
   {
     label: 'YouTube Subscribe',
     title: 'Subscribe on YouTube',
-    description: 'Subscribe to our YouTube channel and enter your channel @handle to verify.',
-    instructions: 'Subscribe on YouTube, stay 6s+, then enter your @handle.',
+    description: 'Subscribe to our YouTube channel and enter your channel @handle for Admin check.',
+    instructions: 'Subscribe on YouTube, enter your @handle below, then submit for Admin approval.',
     placeholder: 'https://youtube.com/@yourchannel',
     reward: '50',
     category: 'Social',
-    verificationMethod: 'link_visit',
+    verificationMethod: 'manual_review',
   },
   {
     label: 'Telegram Join',
     title: 'Join Official Telegram Channel',
     description: 'Join our Telegram channel for updates & bonus gift codes.',
-    instructions: 'Join the Telegram channel, then tap Verify & Claim.',
+    instructions: 'Join the Telegram channel, then tap Verify & Claim (or enter @username if bot check is off).',
     placeholder: 'https://t.me/yourchannel',
     reward: '45',
     category: 'Social',
@@ -112,12 +117,12 @@ const SOCIAL_PRESETS: Array<{
   {
     label: 'TikTok Follow',
     title: 'Follow on TikTok',
-    description: 'Follow our TikTok profile and enter your TikTok @username to verify.',
-    instructions: 'Follow on TikTok, stay 6s+, and enter your @username.',
+    description: 'Follow our TikTok profile and enter your TikTok @username for Admin check.',
+    instructions: 'Follow on TikTok, enter your @username below, and submit for Admin approval.',
     placeholder: 'https://tiktok.com/@yourprofile',
     reward: '40',
     category: 'Social',
-    verificationMethod: 'link_visit',
+    verificationMethod: 'manual_review',
   },
   {
     label: 'Daily Ad Bonus',
@@ -308,14 +313,36 @@ export function AdminTasksPanel({
             Configure daily, weekly, social, quiz &amp; sponsored quests
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
-        >
-          <Plus className="h-4 w-4" />
-          Add Task
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const added = await publishVideoQuestTasksIfNeeded(adminUser, true);
+                await onRefresh();
+                onToast(
+                  added > 0
+                    ? `Published ${added} Video Milestone Quests`
+                    : 'All Video Milestone Quests are already active'
+                );
+              } catch (err) {
+                onToast(err instanceof Error ? err.message : 'Unable to sync video quests');
+              }
+            }}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 active:scale-95"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Video Quests
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            Add Task
+          </button>
+        </div>
       </div>
 
       <div className="relative">
@@ -343,49 +370,68 @@ export function AdminTasksPanel({
             </span>
           </div>
           <div className="space-y-2">
-            {pendingProofs.map((claim) => (
-              <div
-                key={claim.id}
-                className="rounded-xl border border-white/10 bg-[#0A1324] p-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-white">
-                      {claim.taskTitle}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-300">
-                      Player: <span className="font-semibold text-emerald-300">{claim.userHandle || claim.userId}</span>
-                    </p>
-                    <p className="mt-0.5 break-all text-[11px] text-amber-200">
-                      Proof: {claim.verificationProof || 'N/A'}
-                    </p>
+            {pendingProofs.map((claim) => {
+              const linkedTask = tasks.find((t) => t.id === claim.taskId);
+              const targetUrl = linkedTask?.verificationTarget?.trim();
+              return (
+                <div
+                  key={claim.id}
+                  className="rounded-xl border border-white/10 bg-[#0A1324] p-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">
+                        {claim.taskTitle}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-300">
+                        Player:{' '}
+                        <span className="font-semibold text-emerald-300">
+                          {claim.userHandle || claim.userId}
+                        </span>
+                      </p>
+                      <p className="mt-1 break-all rounded-lg border border-amber-400/20 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-200">
+                        Submitted Name: {claim.verificationProof || 'N/A'}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="font-mono text-xs font-bold text-amber-400">
+                        +{claim.rewardPoints}
+                      </span>
+                      {targetUrl && /^https?:\/\//i.test(targetUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => openSafeExternalLink(targetUrl)}
+                          className="flex items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Check Page
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <span className="shrink-0 font-mono text-xs font-bold text-amber-400">
-                    +{claim.rewardPoints}
-                  </span>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      disabled={reviewingId === claim.id}
+                      onClick={() => void handleReviewClaim(claim, true)}
+                      className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 text-[11px] font-bold text-slate-950 disabled:opacity-50"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Approve (+{claim.rewardPoints})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingId === claim.id}
+                      onClick={() => void handleReviewClaim(claim, false)}
+                      className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 text-[11px] font-bold text-rose-200 disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Reject (0 PTS)
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    disabled={reviewingId === claim.id}
-                    onClick={() => void handleReviewClaim(claim, true)}
-                    className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 text-[11px] font-bold text-slate-950 disabled:opacity-50"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Approve (+{claim.rewardPoints})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reviewingId === claim.id}
-                    onClick={() => void handleReviewClaim(claim, false)}
-                    className="flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 text-[11px] font-bold text-rose-200 disabled:opacity-50"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    Reject (0 PTS)
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -574,10 +620,16 @@ export function AdminTasksPanel({
                       ? 'Social Page / Post / Channel Link (Facebook, YouTube, Telegram, TikTok)'
                       : verificationMethod === 'code_quiz'
                         ? 'Expected Verification Code'
-                        : 'Minimum Games Played Required'}
+                        : verificationMethod === 'ad_count'
+                          ? 'Target Video Ads Watched Required'
+                          : 'Minimum Games Played Required'}
                   </label>
                   <input
-                    type={verificationMethod === 'play_count' ? 'number' : 'text'}
+                    type={
+                      verificationMethod === 'play_count' || verificationMethod === 'ad_count'
+                        ? 'number'
+                        : 'text'
+                    }
                     value={verificationTarget}
                     onChange={(e) => setVerificationTarget(e.target.value)}
                     placeholder={
@@ -585,7 +637,9 @@ export function AdminTasksPanel({
                         ? 'https://facebook.com/yourpage or https://t.me/yourchannel'
                         : verificationMethod === 'code_quiz'
                           ? 'JADE2026'
-                          : '2'
+                          : verificationMethod === 'ad_count'
+                            ? '100'
+                            : '2'
                     }
                     className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 text-xs text-white"
                   />

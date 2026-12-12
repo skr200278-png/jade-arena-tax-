@@ -93,6 +93,7 @@ export type TaskVerificationMethod =
   | 'link_visit'
   | 'code_quiz'
   | 'play_count'
+  | 'ad_count'
   | 'manual_review';
 
 export interface TaskItem {
@@ -133,6 +134,7 @@ export type LedgerType =
   | 'game'
   | 'task'
   | 'daily'
+  | 'ad_watch'
   | 'referral'
   | 'withdrawal'
   | 'admin_credit'
@@ -182,7 +184,7 @@ export interface ReferralItem {
   referredUid: string;
   referredHandle?: string;
   bonusPoints: number;
-  status: 'qualified' | 'credited' | 'flagged';
+  status: 'pending' | 'qualified' | 'credited' | 'flagged';
   suspiciousReason?: string;
   createdAt?: unknown;
 }
@@ -280,6 +282,8 @@ export interface UserProfile {
   gamesPlayed: number;
   bestStreak: number;
   balance: number;
+  adsWatchedCount?: number;
+  nonAdEarned?: number;
   lastDailyClaimDate?: string;
   lastLedgerId?: string;
   status: 'active' | 'suspended';

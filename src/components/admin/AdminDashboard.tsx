@@ -187,6 +187,9 @@ export function AdminDashboard({
     }
   };
 
+  const pendingProofsCount = taskClaims.filter((c) => c.status === 'pending').length;
+  const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'pending').length;
+
   return (
     <div className="space-y-3.5 px-4 pb-8">
       <div className="flex items-center justify-between gap-2">
@@ -218,6 +221,12 @@ export function AdminDashboard({
       >
         {ADMIN_TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id;
+          const badgeCount =
+            id === 'tasks'
+              ? pendingProofsCount
+              : id === 'wallet'
+                ? pendingWithdrawalsCount
+                : 0;
           return (
             <button
               key={id}
@@ -231,10 +240,34 @@ export function AdminDashboard({
             >
               <Icon className="h-3.5 w-3.5" />
               {label}
+              {badgeCount > 0 && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    active
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {badgeCount}
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
+
+      {pendingProofsCount > 0 && tab !== 'tasks' && (
+        <button
+          type="button"
+          onClick={() => setTab('tasks')}
+          className="flex w-full items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/15 px-3.5 py-2.5 text-left text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+        >
+          <span>
+            {pendingProofsCount} social follow/like proof{pendingProofsCount > 1 ? 's' : ''} waiting for your review
+          </span>
+          <span className="shrink-0 font-bold text-amber-300">Review →</span>
+        </button>
+      )}
 
       {tab === 'analytics' && (
         <AdminAnalyticsPanel

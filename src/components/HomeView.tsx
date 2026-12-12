@@ -10,9 +10,14 @@ import {
   Megaphone,
   Play,
   Share2,
+  Tv,
   Wallet,
 } from 'lucide-react';
-import { todayDateString } from '../services/userService';
+import {
+  MAX_NON_AD_COINS,
+  REQUIRED_ADS_FOR_WITHDRAWAL,
+  todayDateString,
+} from '../services/userService';
 import type {
   AnnouncementItem,
   CustomMatchItem,
@@ -24,6 +29,7 @@ import type {
 } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
+import { VideoBoostersCard } from './VideoBoostersCard';
 
 interface HomeViewProps {
   profile: UserProfile | null;
@@ -40,16 +46,26 @@ interface HomeViewProps {
   adViewsToday: number;
   adCooldownSec?: number;
   watchingAd: boolean;
+  adsWatched: number;
+  nonAdEarned: number;
+  chestCount: number;
+  spinCount: number;
+  chestCooldownSec: number;
+  spinCooldownSec: number;
+  busyBooster: 'chest' | 'spin' | null;
   adFree?: boolean;
   copiedReferral: boolean;
   customMatchesCount?: number;
   nextCustomMatch?: CustomMatchItem;
+  claimingDaily?: boolean;
   onClaimDaily: () => void;
   onPlayGame: (game: GameItem) => void;
   onSelectTab: (tab: TabId) => void;
   onOpenCustomMatches: () => void;
   onCopyReferral: () => void;
   onWatchAd: () => void;
+  onOpenChest: () => Promise<boolean>;
+  onSpinWheel: (bonusXp: number) => Promise<boolean>;
   onSignIn: () => void;
 }
 
@@ -68,16 +84,26 @@ export function HomeView({
   adViewsToday,
   adCooldownSec = 0,
   watchingAd,
+  adsWatched,
+  nonAdEarned,
+  chestCount,
+  spinCount,
+  chestCooldownSec,
+  spinCooldownSec,
+  busyBooster,
   adFree = false,
   copiedReferral,
   customMatchesCount = 0,
   nextCustomMatch,
+  claimingDaily = false,
   onClaimDaily,
   onPlayGame,
   onSelectTab,
   onOpenCustomMatches,
   onCopyReferral,
   onWatchAd,
+  onOpenChest,
+  onSpinWheel,
   onSignIn,
 }: HomeViewProps) {
   const balance = profile?.balance ?? 0;
@@ -87,7 +113,16 @@ export function HomeView({
   const today = todayDateString();
   const todayClaimed = profile?.lastDailyClaimDate === today;
   const streakIndex = (profile?.bestStreak ?? 0) % 7;
-  const step = settings.dailyCheckinStep ?? 25;
+  const step = settings.dailyCheckinStep ?? 10;
+  const adsPct = Math.min(
+    100,
+    Math.round((adsWatched / REQUIRED_ADS_FOR_WITHDRAWAL) * 100)
+  );
+  const fastStartPct = Math.min(
+    100,
+    Math.round((nonAdEarned / MAX_NON_AD_COINS) * 100)
+  );
+  const fastStartFull = nonAdEarned >= MAX_NON_AD_COINS;
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const dayNum = i + 1;
@@ -191,7 +226,63 @@ export function HomeView({
             Wallet
           </button>
         </div>
+
+        {/* Dual Economy Progress: 1,000 Videos Unlock + 1,000 Fast-Start Cap */}
+        <div className="relative mt-3.5 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-3">
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[10px]">
+              <span className="flex items-center gap-1 font-semibold text-emerald-300">
+                <Tv className="h-3 w-3" />
+                Cashout Videos
+              </span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                {adsWatched.toLocaleString()}/1,000
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400"
+                style={{ width: `${adsPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[10px]">
+              <span className="font-semibold text-amber-300">
+                {fastStartFull ? 'Ad-Only Phase' : 'Fast-Start Cap'}
+              </span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                {nonAdEarned.toLocaleString()}/1,000
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">
+              <div
+                className={`h-full rounded-full ${
+                  fastStartFull
+                    ? 'bg-amber-400'
+                    : 'bg-gradient-to-r from-amber-400 to-emerald-400'
+                }`}
+                style={{ width: `${fastStartPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
       </section>
+
+      {/* Instant Video Boosters (Mystery Chest + Lucky Video Spin) */}
+      <VideoBoostersCard
+        signedIn={Boolean(profile)}
+        adFree={adFree}
+        chestCount={chestCount}
+        spinCount={spinCount}
+        chestCooldownSec={chestCooldownSec}
+        spinCooldownSec={spinCooldownSec}
+        busySource={busyBooster}
+        onOpenChest={onOpenChest}
+        onSpinWheel={onSpinWheel}
+        onSignIn={onSignIn}
+      />
 
       {/* Daily Check-In Card */}
       <section className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-3.5 backdrop-blur-md">
@@ -204,9 +295,9 @@ export function HomeView({
           </div>
           <button
             type="button"
-            disabled={todayClaimed}
+            disabled={todayClaimed || claimingDaily}
             onClick={() => (profile ? onClaimDaily() : onSignIn())}
-            className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-transform active:scale-95 ${
+            className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-transform active:scale-95 disabled:opacity-60 ${
               todayClaimed
                 ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
                 : 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-sm'
@@ -216,6 +307,13 @@ export function HomeView({
               <>
                 <Check className="h-3.5 w-3.5" />
                 Claimed
+              </>
+            ) : claimingDaily ? (
+              'Playing Ad...'
+            ) : !adFree ? (
+              <>
+                <Tv className="h-3.5 w-3.5" />
+                {fastStartFull ? 'Ad & Claim (+1)' : `Ad & Claim +${nextReward}`}
               </>
             ) : (
               <>Claim +{nextReward}</>
@@ -398,7 +496,7 @@ export function HomeView({
               Invite Friends
             </h3>
             <p className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-300 tabular-nums">
-              +{settings.referralBonusPoints} PTS / friend
+              +{settings.referralBonusPoints} PTS / friend · Max 3 paid
             </p>
           </div>
           <button

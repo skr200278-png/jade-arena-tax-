@@ -75,6 +75,7 @@ interface MiningTycoonProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adFree?: boolean;
+  onAdWatched?: (provider: string, source: string) => void;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
 
@@ -87,6 +88,7 @@ export function MiningTycoonGame({
   adsGramBlockId,
   telegramUserId,
   adFree = false,
+  onAdWatched,
   onFinish,
 }: MiningTycoonProps) {
   const storageKey = `jadearena_mining_tycoon_v1:${userKey}`;
@@ -183,6 +185,9 @@ export function MiningTycoonGame({
         setStatusNote(adRes.message || 'Complete the ad to claim your bonus.');
         playSound('miss', soundEnabled);
         return;
+      }
+      if (adRes.provider && adRes.provider !== 'Admin Ad-Free') {
+        onAdWatched?.(adRes.provider, `Mining Tycoon · ${type}`);
       }
 
       if (type === 'cash') {
@@ -302,7 +307,7 @@ export function MiningTycoonGame({
             <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
           <span className="text-slate-400">
-            {adFree ? 'Ad-Free Admin' : 'AdsGram 64842 + Monetag'}
+            {adFree ? 'Ad-Free Admin' : 'Monetag Video (+1 PTS)'}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">

@@ -6,12 +6,15 @@ import {
   Clock,
   Coins,
   Gamepad2,
+  Lock,
   LogIn,
   Send,
   ShieldCheck,
+  Tv,
   Users,
   XCircle,
 } from 'lucide-react';
+import { REQUIRED_ADS_FOR_WITHDRAWAL } from '../services/userService';
 import type {
   PointLedgerItem,
   SystemSettings,
@@ -83,6 +86,13 @@ export function WalletView({
   }, [settings.minWithdrawalPts]);
 
   const balance = profile?.balance ?? 0;
+  const watchedAds = profile?.adsWatchedCount ?? 0;
+  const remainingAds = Math.max(0, REQUIRED_ADS_FOR_WITHDRAWAL - watchedAds);
+  const adsUnlocked = watchedAds >= REQUIRED_ADS_FOR_WITHDRAWAL;
+  const adsProgressPct = Math.min(
+    100,
+    Math.round((watchedAds / REQUIRED_ADS_FOR_WITHDRAWAL) * 100)
+  );
   const rate = Math.max(1, settings.conversionRatePtsPerUsd);
   const usdValue = (balance / rate).toFixed(2);
 
@@ -91,6 +101,9 @@ export function WalletView({
     .reduce((sum, t) => sum + t.amount, 0);
   const tasksTotal = ledger
     .filter((t) => (t.type === 'task' || t.type === 'daily') && t.amount > 0)
+    .reduce((sum, t) => sum + t.amount, 0);
+  const adsTotal = ledger
+    .filter((t) => t.type === 'ad_watch' && t.amount > 0)
     .reduce((sum, t) => sum + t.amount, 0);
   const referralTotal = ledger
     .filter((t) => t.type === 'referral' && t.amount > 0)
@@ -110,6 +123,12 @@ export function WalletView({
       return;
     }
     setErrorMsg('');
+    if (!adsUnlocked) {
+      setErrorMsg(
+        `Complete ${remainingAds.toLocaleString()} more full video ads to unlock withdrawals (${watchedAds}/${REQUIRED_ADS_FOR_WITHDRAWAL}).`
+      );
+      return;
+    }
     if (!Number.isFinite(parsedAmount) || parsedAmount < settings.minWithdrawalPts) {
       setErrorMsg(
         `Minimum withdrawal is ${settings.minWithdrawalPts.toLocaleString()} PTS.`
@@ -203,33 +222,93 @@ export function WalletView({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-3">
+        <div className="mt-4 grid grid-cols-4 gap-1.5 border-t border-white/[0.08] pt-3">
           <div>
-            <span className="flex items-center gap-1 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1 text-[10px] text-slate-400">
               <Gamepad2 className="h-3 w-3 text-emerald-400" />
               Games
             </span>
-            <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+            <p className="mt-0.5 font-mono text-xs font-bold text-white tabular-nums">
               +{gamesTotal.toLocaleString()}
             </p>
           </div>
           <div>
-            <span className="flex items-center gap-1 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1 text-[10px] text-slate-400">
               <Coins className="h-3 w-3 text-amber-400" />
               Tasks
             </span>
-            <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+            <p className="mt-0.5 font-mono text-xs font-bold text-white tabular-nums">
               +{tasksTotal.toLocaleString()}
             </p>
           </div>
           <div>
-            <span className="flex items-center gap-1 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1 text-[10px] text-slate-400">
+              <Tv className="h-3 w-3 text-cyan-400" />
+              Videos
+            </span>
+            <p className="mt-0.5 font-mono text-xs font-bold text-white tabular-nums">
+              +{adsTotal.toLocaleString()}
+            </p>
+          </div>
+          <div>
+            <span className="flex items-center gap-1 text-[10px] text-slate-400">
               <Users className="h-3 w-3 text-sky-400" />
               Squad
             </span>
-            <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+            <p className="mt-0.5 font-mono text-xs font-bold text-white tabular-nums">
               +{referralTotal.toLocaleString()}
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Cashout Unlock Checklist (2,000 PTS + 1,000 Completed Videos) */}
+      <section className="rounded-2xl border border-amber-400/25 bg-[#0D172B]/90 p-3.5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {adsUnlocked ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <Lock className="h-4 w-4 text-amber-400" />
+            )}
+            <h2 className="font-display text-sm font-bold text-white">
+              Cashout Unlock Requirements
+            </h2>
+          </div>
+          <span className="font-mono text-[11px] font-bold text-emerald-300 tabular-nums">
+            {adsProgressPct}%
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[11px]">
+              <span className="text-slate-300">1. Full Video Ads Watched</span>
+              <span
+                className={`font-mono font-bold tabular-nums ${
+                  adsUnlocked ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                {watchedAds.toLocaleString()} / {REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-[#070D19]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400"
+                style={{ width: `${adsProgressPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-slate-300">2. Minimum Balance</span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
+                balance >= settings.minWithdrawalPts ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            >
+              {balance.toLocaleString()} / {settings.minWithdrawalPts.toLocaleString()} PTS
+            </span>
           </div>
         </div>
       </section>
@@ -312,11 +391,15 @@ export function WalletView({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !adsUnlocked}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-4 py-2.5 font-display text-sm font-bold text-slate-950 shadow-md transition-transform active:scale-[0.98] disabled:opacity-50"
           >
-            <Send className="h-4 w-4" />
-            {submitting ? 'Submitting...' : `Request ${selectedMethod.label} Payout`}
+            {adsUnlocked ? <Send className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+            {submitting
+              ? 'Submitting...'
+              : !adsUnlocked
+                ? `Watch ${remainingAds.toLocaleString()} More Videos to Unlock`
+                : `Request ${selectedMethod.label} Payout`}
           </button>
         </form>
       </section>

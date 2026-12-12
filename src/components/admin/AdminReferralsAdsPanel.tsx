@@ -40,8 +40,8 @@ export function AdminReferralsAdsPanel({
   const [placementName, setPlacementName] = useState('');
   const [placementType, setPlacementType] =
     useState<AdvertisementItem['placementType']>('rewarded_video');
-  const [rewardPerView, setRewardPerView] = useState('50');
-  const [dailyUserLimit, setDailyUserLimit] = useState('5');
+  const [rewardPerView, setRewardPerView] = useState('1');
+  const [dailyUserLimit, setDailyUserLimit] = useState('60');
   const [sdkOrSlotId, setSdkOrSlotId] = useState('');
   const [adActive, setAdActive] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,8 +63,8 @@ export function AdminReferralsAdsPanel({
     setProviderName('');
     setPlacementName('');
     setPlacementType('rewarded_video');
-    setRewardPerView('50');
-    setDailyUserLimit('5');
+    setRewardPerView('1');
+    setDailyUserLimit('60');
     setSdkOrSlotId('');
     setAdActive(true);
     setShowAdForm(true);
@@ -213,13 +213,12 @@ export function AdminReferralsAdsPanel({
             <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-5 text-center text-xs text-slate-400">
               <DollarSign className="mx-auto h-6 w-6 text-emerald-400" />
               <p className="mt-2 font-semibold text-white">
-                Dual-Network Ads Active: Monetag (12465567) + AdsGram (64842)
+                Monetag Rewarded Video Active (Zone 12465567)
               </p>
               <p className="mt-1">
-                AdsGram Block <span className="font-mono text-emerald-300">64842</span> powers game
-                boosters &amp; task claims, while Monetag Zone{' '}
-                <span className="font-mono text-amber-300">12465567</span> powers Watch Ad &amp;
-                game claim rewards (background auto-popups disabled, 35s cooldown active, Admin
+                Monetag Zone <span className="font-mono text-amber-300">12465567</span> powers
+                Watch Ad, Mystery Chest, Lucky Spin, Daily Check-In, Referral claims, task claims,
+                and game boosters (background auto-popups disabled, anti-ban cooldown active, Admin
                 100% ad-free).
               </p>
             </div>
@@ -354,7 +353,7 @@ export function AdminReferralsAdsPanel({
                   type="text"
                   value={providerName}
                   onChange={(e) => setProviderName(e.target.value)}
-                  placeholder="AdsGram / Monetag"
+                  placeholder="Monetag"
                   required
                   className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 text-xs text-white"
                 />

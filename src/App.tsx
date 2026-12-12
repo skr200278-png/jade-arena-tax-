@@ -22,11 +22,18 @@ import { WalletView } from './components/WalletView';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DEFAULT_SYSTEM_SETTINGS } from './data/defaultTemplates';
 import {
+  DAILY_MYSTERY_CHEST_LIMIT,
+  DAILY_VIDEO_SPIN_LIMIT,
+  DAILY_WATCH_AD_LIMIT,
+  getBoosterCooldownRemainingSec,
+  getDailyBoosterCount,
   getWatchAdCooldownRemainingSec,
+  incrementDailyBoosterCount,
+  markAdCompleted,
   markWatchAdCompleted,
   setGlobalAdFree,
 } from './lib/adGuard';
-import { DEFAULT_ADSGRAM_BLOCK_ID } from './lib/adsgram';
+import { showInGameRewardedAd } from './lib/adsgram';
 import { auth, googleProvider } from './lib/firebase';
 import {
   getTodayAdWatchCount,
@@ -47,9 +54,11 @@ import {
   verifyTelegramInitDataOnBackend,
 } from './lib/telegram';
 import {
+  applyThousandAdEconomyAsAdmin,
   bootstrapRegistryIfEmpty,
   checkAdminAuthorization,
   publishNewLevelUpGamesIfNeeded,
+  publishVideoQuestTasksIfNeeded,
 } from './services/adminService';
 import {
   checkDailyPlayLimit,
@@ -59,6 +68,9 @@ import {
   claimTaskReward,
   completeGameAndAward,
   ensureUserProfile,
+  getUserNonAdEarned,
+  MAX_NON_AD_COINS,
+  REFERRER_MIN_ADS,
   startGameSession,
   submitWithdrawalRequest,
   subscribeActiveAds,
@@ -144,6 +156,12 @@ export default function App() {
   const [watchingAd, setWatchingAd] = useState(false);
   const [adViewsToday, setAdViewsToday] = useState(0);
   const [adCooldownSec, setAdCooldownSec] = useState(0);
+  const [chestCount, setChestCount] = useState(0);
+  const [spinCount, setSpinCount] = useState(0);
+  const [chestCooldownSec, setChestCooldownSec] = useState(0);
+  const [spinCooldownSec, setSpinCooldownSec] = useState(0);
+  const [busyBooster, setBusyBooster] = useState<'chest' | 'spin' | null>(null);
+  const [claimingDaily, setClaimingDaily] = useState(false);
 
   const [telegramSession, setTelegramSession] = useState<TelegramVerifiedSession | null>(null);
   const [botUsername, setBotUsername] = useState<string | null>(null);
@@ -154,7 +172,12 @@ export default function App() {
   const signingInRef = useRef(false);
   const autoTgSignInAttemptedRef = useRef(false);
   const watchingAdRef = useRef(false);
+  const latestProfileRef = useRef<UserProfile | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    latestProfileRef.current = profile;
+  }, [profile]);
 
   // Initialize Telegram WebApp SDK, Android viewport vars, public config, and backend initData auth
   useEffect(() => {
@@ -280,40 +303,48 @@ export default function App() {
       zoneId: normalizeMonetagZoneId(slot?.sdkOrSlotId),
       providerName: slot?.providerName || 'Monetag',
       placementName: slot?.placementName || 'Watch Ad & Earn',
-      rewardPerView: slot
-        ? Math.max(1, Math.min(250, Math.round(slot.rewardPerView || 50)))
-        : 50,
-      dailyLimit: slot ? Math.max(1, Math.min(20, Math.round(slot.dailyUserLimit || 5))) : 5,
+      rewardPerView: 1,
+      dailyLimit: slot
+        ? Math.max(1, Math.min(100, Math.round(slot.dailyUserLimit || DAILY_WATCH_AD_LIMIT)))
+        : DAILY_WATCH_AD_LIMIT,
     };
   }, [activeAds]);
 
-  const adsGramBlockId = useMemo(() => {
-    if (isAdmin) return undefined;
-    const slot = activeAds.find(
-      (ad) =>
-        ad.providerName.toLowerCase().includes('adsgram') &&
-        Boolean(ad.sdkOrSlotId?.trim())
-    );
-    return slot?.sdkOrSlotId?.trim() || DEFAULT_ADSGRAM_BLOCK_ID;
-  }, [activeAds, isAdmin]);
+  const adsGramBlockId: string | undefined = undefined;
 
-  useEffect(() => {
-    if (!profile?.uid) {
+  const refreshAdTimers = useCallback((targetUid?: string) => {
+    if (!targetUid) {
       setAdViewsToday(0);
       setAdCooldownSec(0);
+      setChestCount(0);
+      setSpinCount(0);
+      setChestCooldownSec(0);
+      setSpinCooldownSec(0);
       return;
     }
-    setAdViewsToday(getTodayAdWatchCount(profile.uid, todayDateString()));
-    setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
-  }, [profile?.uid]);
+    const today = todayDateString();
+    setAdViewsToday(getTodayAdWatchCount(targetUid, today));
+    setAdCooldownSec(getWatchAdCooldownRemainingSec(targetUid));
+    setChestCount(getDailyBoosterCount('chest', targetUid, today));
+    setSpinCount(getDailyBoosterCount('spin', targetUid, today));
+    setChestCooldownSec(getBoosterCooldownRemainingSec('chest', targetUid));
+    setSpinCooldownSec(getBoosterCooldownRemainingSec('spin', targetUid));
+  }, []);
 
   useEffect(() => {
-    if (!profile?.uid || adCooldownSec <= 0) return;
+    refreshAdTimers(profile?.uid);
+  }, [profile?.uid, refreshAdTimers]);
+
+  useEffect(() => {
+    if (!profile?.uid) return;
+    if (adCooldownSec <= 0 && chestCooldownSec <= 0 && spinCooldownSec <= 0) return;
     const timer = window.setInterval(() => {
       setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
+      setChestCooldownSec(getBoosterCooldownRemainingSec('chest', profile.uid));
+      setSpinCooldownSec(getBoosterCooldownRemainingSec('spin', profile.uid));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [profile?.uid, adCooldownSec]);
+  }, [profile?.uid, adCooldownSec, chestCooldownSec, spinCooldownSec]);
 
   useEffect(() => {
     setGlobalAdFree(isAdmin);
@@ -399,7 +430,24 @@ export default function App() {
         try {
           await bootstrapRegistryIfEmpty(user);
           const publishedCount = await publishNewLevelUpGamesIfNeeded(user, false);
-          if (publishedCount > 0) {
+          await publishVideoQuestTasksIfNeeded(user, false);
+
+          const syncKey = `jadearena_economy_v4_strict2k:${auth.app.options.projectId || 'default'}`;
+          const alreadySynced =
+            typeof window !== 'undefined' && window.localStorage.getItem(syncKey) === 'done';
+          if (!alreadySynced) {
+            const syncRes = await applyThousandAdEconomyAsAdmin(user);
+            if (typeof window !== 'undefined') {
+              try {
+                window.localStorage.setItem(syncKey, 'done');
+              } catch {
+                // Ignore storage errors
+              }
+            }
+            showRewardToast(
+              `Synced 1,000-Ad Economy (+200 Referral, Max 3 Paid · ${syncRes.updatedGames} games updated)`
+            );
+          } else if (publishedCount > 0) {
             showRewardToast(`Published ${publishedCount} new level-up games to Game Center`);
           }
         } catch (err) {
@@ -547,15 +595,76 @@ export default function App() {
       await handleSignIn();
       return;
     }
+    if (profile.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return;
+    }
     if (settings.maintenanceMode && !isAdmin) {
       showRewardToast(settings.maintenanceMessage);
       return;
     }
+    const today = todayDateString();
+    if (profile.lastDailyClaimDate === today) {
+      showRewardToast('Daily reward already claimed today.');
+      return;
+    }
+    if (claimingDaily) return;
+
+    setClaimingDaily(true);
+    playSound('tap', soundEnabled);
     try {
-      const reward = await claimDailyCheckin(profile, settings);
-      triggerCelebration(reward, 'Daily Check-In Claimed');
+      let watchedDailyAd = false;
+      if (!isAdmin) {
+        const nextWatchIdx = (profile.adsWatchedCount ?? 0) + 1;
+        const adRes = await showInGameRewardedAd({
+          monetagZoneId: monetagConfig.zoneId,
+          ymid: `${profile.telegramId || profile.uid}_daily_${today}_${nextWatchIdx}`,
+          adFree: isAdmin,
+        });
+        if (!adRes.ok) {
+          showRewardToast(
+            adRes.message || 'Complete the video ad to claim Daily Check-In.'
+          );
+          return;
+        }
+        watchedDailyAd = true;
+      }
+
+      const dailyAward = await claimDailyCheckin(profile, settings, watchedDailyAd);
+      let adBonus = 0;
+      if (watchedDailyAd && !isAdmin) {
+        markAdCompleted();
+        refreshAdTimers(profile.uid);
+        try {
+          const updatedSnapshot: UserProfile = {
+            ...profile,
+            balance: profile.balance + dailyAward,
+            bestStreak: profile.bestStreak + 1,
+            xp: profile.xp + 50,
+            lastDailyClaimDate: today,
+          };
+          adBonus = await claimRewardedAdBonus({
+            user: updatedSnapshot,
+            rewardPoints: 1,
+            providerName: monetagConfig.providerName,
+            zoneId: monetagConfig.zoneId,
+            watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+            sourceTitle: 'Daily Check-In · Video',
+          });
+        } catch {
+          // Non-fatal if concurrent update occurred
+        }
+      }
+
+      const totalAward = dailyAward + adBonus;
+      triggerCelebration(
+        totalAward,
+        watchedDailyAd ? 'Daily Check-In + Video Claimed' : 'Daily Check-In Claimed'
+      );
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Daily reward unavailable');
+    } finally {
+      setClaimingDaily(false);
     }
   };
 
@@ -596,18 +705,19 @@ export default function App() {
     playSound('tap', soundEnabled);
 
     try {
+      const nextWatchIdx = (profile.adsWatchedCount ?? 0) + 1;
       const adResult = await showMonetagRewardedAd({
         zoneId: monetagConfig.zoneId,
-        ymid: profile.telegramId || profile.uid,
+        ymid: `${profile.telegramId || profile.uid}_w_${nextWatchIdx}`,
       });
       if (!adResult.ok) {
-        showRewardToast(adResult.message || 'Ad not completed.');
+        showRewardToast(adResult.message || 'Ad not completed — 0 PTS awarded.');
         return;
       }
       const nextCount = incrementTodayAdWatchCount(profile.uid, today);
       setAdViewsToday(nextCount);
       markWatchAdCompleted(profile.uid);
-      setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
+      refreshAdTimers(profile.uid);
       const awarded = await claimRewardedAdBonus({
         user: profile,
         rewardPoints: monetagConfig.rewardPerView,
@@ -615,7 +725,7 @@ export default function App() {
         zoneId: monetagConfig.zoneId,
         watchNumber: nextCount,
       });
-      triggerCelebration(awarded, `${monetagConfig.providerName} Ad Reward`);
+      triggerCelebration(awarded, `Video #${nextWatchIdx} Complete`);
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Unable to credit ad reward');
     } finally {
@@ -623,6 +733,125 @@ export default function App() {
       setWatchingAd(false);
     }
   };
+
+  const handleTriggerVideoBooster = async (
+    kind: 'chest' | 'spin',
+    bonusXp = 25
+  ): Promise<boolean> => {
+    if (isAdmin) {
+      showRewardToast('Admin account is 100% ad-free.');
+      return false;
+    }
+    if (!profile) {
+      await handleSignIn();
+      return false;
+    }
+    if (profile.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return false;
+    }
+    if (settings.maintenanceMode) {
+      showRewardToast(settings.maintenanceMessage);
+      return false;
+    }
+
+    const today = todayDateString();
+    const limit =
+      kind === 'chest' ? DAILY_MYSTERY_CHEST_LIMIT : DAILY_VIDEO_SPIN_LIMIT;
+    const usedToday = getDailyBoosterCount(kind, profile.uid, today);
+    if (usedToday >= limit) {
+      showRewardToast(
+        `${kind === 'chest' ? 'Mystery Chest' : 'Lucky Video Spin'} daily limit reached (${usedToday}/${limit}).`
+      );
+      return false;
+    }
+
+    const cooldown = getBoosterCooldownRemainingSec(kind, profile.uid);
+    if (cooldown > 0) {
+      refreshAdTimers(profile.uid);
+      showRewardToast(`Please wait ${cooldown}s before the next video booster.`);
+      return false;
+    }
+
+    if (watchingAdRef.current) return false;
+    watchingAdRef.current = true;
+    setBusyBooster(kind);
+    playSound('tap', soundEnabled);
+
+    try {
+      const nextWatchIdx = (profile.adsWatchedCount ?? 0) + 1;
+      const adResult = await showInGameRewardedAd({
+        adsGramBlockId,
+        monetagZoneId: monetagConfig.zoneId,
+        ymid: `${profile.telegramId || profile.uid}_${kind}_${nextWatchIdx}`,
+        adFree: isAdmin,
+      });
+      if (!adResult.ok) {
+        showRewardToast(
+          adResult.message || 'Full video ad required — 0 PTS awarded.'
+        );
+        return false;
+      }
+
+      const nextBoosterNum = incrementDailyBoosterCount(kind, profile.uid, today);
+      refreshAdTimers(profile.uid);
+
+      const awarded = await claimRewardedAdBonus({
+        user: profile,
+        rewardPoints: 1,
+        xpBonus: bonusXp,
+        providerName: adResult.provider || monetagConfig.providerName,
+        zoneId: monetagConfig.zoneId,
+        watchNumber: nextBoosterNum,
+        sourceTitle:
+          kind === 'chest'
+            ? `Mystery Chest (+${bonusXp} XP)`
+            : `Lucky Spin (+${bonusXp} XP)`,
+      });
+      triggerCelebration(
+        awarded,
+        kind === 'chest'
+          ? `Chest #${nextWatchIdx} (+${bonusXp} XP)`
+          : `Lucky Spin #${nextWatchIdx} (+${bonusXp} XP)`
+      );
+      return true;
+    } catch (err) {
+      showRewardToast(err instanceof Error ? err.message : 'Unable to verify video booster');
+      return false;
+    } finally {
+      watchingAdRef.current = false;
+      setBusyBooster(null);
+    }
+  };
+
+  const handleRecordInGameAdWatched = useCallback(
+    async (providerName: string, sourceTitle: string) => {
+      const current = latestProfileRef.current;
+      if (!current || isAdmin) return;
+      try {
+        markAdCompleted();
+        refreshAdTimers(current.uid);
+        const nextIdx = (current.adsWatchedCount ?? 0) + 1;
+        const awarded = await claimRewardedAdBonus({
+          user: current,
+          rewardPoints: 1,
+          providerName,
+          zoneId: monetagConfig.zoneId,
+          watchNumber: nextIdx,
+          sourceTitle: `${sourceTitle.slice(0, 50)} · Video`,
+        });
+        latestProfileRef.current = {
+          ...current,
+          balance: current.balance + awarded,
+          adsWatchedCount: nextIdx,
+          xp: current.xp + 15,
+        };
+      } catch {
+        // Non-fatal if user hit concurrent write
+      }
+    },
+    [isAdmin, monetagConfig.zoneId, refreshAdTimers]
+  );
 
   const handlePlayGame = async (game: GameItem) => {
     playSound('tap', soundEnabled);
@@ -657,7 +886,8 @@ export default function App() {
   const handleClaimGameReward = async (
     game: GameItem,
     rawScore: number,
-    pointsCandidate: number
+    pointsCandidate: number,
+    watchedClaimAd = false
   ) => {
     if (!profile || !activeSessionId) {
       setActiveGame(null);
@@ -672,10 +902,43 @@ export default function App() {
         rawScore,
         pointsCandidate,
       });
+
+      let adBonus = 0;
+      if (watchedClaimAd && !isAdmin) {
+        markWatchAdCompleted(profile.uid);
+        refreshAdTimers(profile.uid);
+        try {
+          const updatedUserSnapshot: UserProfile = {
+            ...profile,
+            balance: profile.balance + awarded,
+          };
+          adBonus = await claimRewardedAdBonus({
+            user: updatedUserSnapshot,
+            rewardPoints: 1,
+            providerName: monetagConfig.providerName,
+            zoneId: monetagConfig.zoneId,
+            watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+            sourceTitle: `${game.title.slice(0, 50)} · Claim Ad`,
+          });
+        } catch {
+          // Non-fatal if user hit concurrent write
+        }
+      }
+
       setActiveGame(null);
       setActiveSessionId(null);
-      if (awarded > 0) {
-        triggerCelebration(awarded, `${game.title} Reward Added`);
+      const totalAdded = awarded + adBonus;
+      if (totalAdded > 0) {
+        triggerCelebration(
+          totalAdded,
+          adBonus > 0
+            ? `${game.title} + Claim Video`
+            : `${game.title} Reward Added`
+        );
+      } else if (getUserNonAdEarned(profile) >= MAX_NON_AD_COINS) {
+        showRewardToast(
+          'Fast-Start 1,000 PTS cap reached — watch full video ads for +1 PTS each!'
+        );
       } else {
         showRewardToast(`${game.title} round completed`);
       }
@@ -687,7 +950,8 @@ export default function App() {
   const handleClaimTask = async (
     task: TaskItem,
     proof: string,
-    forcePending = false
+    forcePending = false,
+    watchedClaimAd = false
   ) => {
     if (!profile) {
       await handleSignIn();
@@ -698,11 +962,38 @@ export default function App() {
       return;
     }
     const res = await claimTaskReward(profile, task, proof, forcePending);
+    let adBonus = 0;
+    if (watchedClaimAd && !isAdmin) {
+      markAdCompleted();
+      refreshAdTimers(profile.uid);
+      try {
+        const updatedSnapshot: UserProfile = {
+          ...profile,
+          balance: profile.balance + (res.status === 'claimed' ? res.award : 0),
+          xp: profile.xp + (res.status === 'claimed' && res.award > 0 ? 75 : 0),
+        };
+        adBonus = await claimRewardedAdBonus({
+          user: updatedSnapshot,
+          rewardPoints: 1,
+          providerName: monetagConfig.providerName,
+          zoneId: monetagConfig.zoneId,
+          watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+          sourceTitle: `${task.title.slice(0, 48)} · Video`,
+        });
+      } catch {
+        // Do not block task claim if extra 1-coin video ledger fails
+      }
+    }
+
     if (res.status === 'pending') {
       playSound('tap', soundEnabled);
-      showRewardToast(`Proof submitted for "${task.title}" — waiting for Admin approval`);
+      showRewardToast(
+        adBonus > 0
+          ? `Proof submitted for "${task.title}" (+1 Video & +1 PTS credited)`
+          : `Proof submitted for "${task.title}" — waiting for Admin approval`
+      );
     } else {
-      triggerCelebration(res.award, `${task.title} Claimed`);
+      triggerCelebration(res.award + adBonus, `${task.title} Claimed`);
     }
   };
 
@@ -745,9 +1036,67 @@ export default function App() {
 
   const handleClaimReferral = async (referral: ReferralItem) => {
     if (!profile) return;
+    if (profile.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return;
+    }
+    if (referral.status !== 'qualified' || referral.referrerUid !== profile.uid) {
+      showRewardToast('Your friend must watch 3+ videos first to unlock this referral.');
+      return;
+    }
+    const myAds = profile.adsWatchedCount ?? 0;
+    if (myAds < REFERRER_MIN_ADS) {
+      showRewardToast(
+        `Watch at least ${REFERRER_MIN_ADS} full video ads yourself (${myAds}/${REFERRER_MIN_ADS}) to claim referral bonuses.`
+      );
+      return;
+    }
+
     try {
-      const award = await claimReferralBonus(profile, referral, settings);
-      triggerCelebration(award, 'Referral Bonus Claimed');
+      let watchedRefAd = false;
+      if (!isAdmin) {
+        const adRes = await showInGameRewardedAd({
+          monetagZoneId: monetagConfig.zoneId,
+          ymid: `${profile.telegramId || profile.uid}_ref_${referral.id.slice(0, 8)}_${myAds + 1}`,
+          adFree: isAdmin,
+        });
+        if (!adRes.ok) {
+          showRewardToast(
+            adRes.message || 'Complete the video ad to claim your Referral Bonus.'
+          );
+          return;
+        }
+        watchedRefAd = true;
+      }
+
+      const award = await claimReferralBonus(profile, referral, settings, watchedRefAd);
+      let adBonus = 0;
+      if (watchedRefAd && !isAdmin) {
+        markAdCompleted();
+        refreshAdTimers(profile.uid);
+        try {
+          const updatedSnapshot: UserProfile = {
+            ...profile,
+            balance: profile.balance + award,
+            referralsCount: profile.referralsCount + 1,
+            referralEarnings: profile.referralEarnings + award,
+          };
+          adBonus = await claimRewardedAdBonus({
+            user: updatedSnapshot,
+            rewardPoints: 1,
+            providerName: monetagConfig.providerName,
+            zoneId: monetagConfig.zoneId,
+            watchNumber: myAds + 1,
+            sourceTitle: `Referral · ${referral.referredHandle || 'Friend'} Video`,
+          });
+        } catch {
+          // Non-fatal if concurrent update occurred
+        }
+      }
+      triggerCelebration(
+        award + adBonus,
+        watchedRefAd ? 'Referral + Video Claimed' : 'Referral Bonus Claimed'
+      );
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Unable to claim referral');
     }
@@ -913,10 +1262,18 @@ export default function App() {
                       adViewsToday={adViewsToday}
                       adCooldownSec={adCooldownSec}
                       watchingAd={watchingAd}
+                      adsWatched={profile?.adsWatchedCount ?? 0}
+                      nonAdEarned={profile ? getUserNonAdEarned(profile) : 0}
+                      chestCount={chestCount}
+                      spinCount={spinCount}
+                      chestCooldownSec={chestCooldownSec}
+                      spinCooldownSec={spinCooldownSec}
+                      busyBooster={busyBooster}
                       adFree={isAdmin}
                       copiedReferral={copiedReferral}
                       customMatchesCount={customMatches.length}
                       nextCustomMatch={nextCustomMatch}
+                      claimingDaily={claimingDaily}
                       onClaimDaily={() => void handleClaimDaily()}
                       onPlayGame={(g) => void handlePlayGame(g)}
                       onSelectTab={handleSelectTab}
@@ -926,6 +1283,8 @@ export default function App() {
                       }}
                       onCopyReferral={handleCopyReferral}
                       onWatchAd={() => void handleWatchRewardedAd()}
+                      onOpenChest={() => handleTriggerVideoBooster('chest', 45)}
+                      onSpinWheel={(xp) => handleTriggerVideoBooster('spin', xp)}
                       onSignIn={() => void handleSignIn()}
                     />
                   )}
@@ -939,6 +1298,13 @@ export default function App() {
                       adFree={isAdmin}
                       monetagZoneId={monetagConfig.zoneId}
                       adsGramBlockId={adsGramBlockId}
+                      chestCount={chestCount}
+                      spinCount={spinCount}
+                      chestCooldownSec={chestCooldownSec}
+                      spinCooldownSec={spinCooldownSec}
+                      busyBooster={busyBooster}
+                      onOpenChest={() => handleTriggerVideoBooster('chest', 45)}
+                      onSpinWheel={(xp) => handleTriggerVideoBooster('spin', xp)}
                       onClaimTask={handleClaimTask}
                       onSignIn={() => void handleSignIn()}
                     />
@@ -1011,6 +1377,9 @@ export default function App() {
           soundEnabled={soundEnabled}
           previewMode={Boolean(previewGame)}
           adFree={isAdmin}
+          nonAdCapReached={
+            profile ? getUserNonAdEarned(profile) >= MAX_NON_AD_COINS : false
+          }
           monetagZoneId={monetagConfig.zoneId}
           adsGramBlockId={adsGramBlockId}
           telegramUserId={profile?.telegramId || profile?.uid}
@@ -1024,6 +1393,7 @@ export default function App() {
           }}
           onClaimReward={handleClaimGameReward}
           onWatchBonusAd={handleWatchRewardedAd}
+          onAdWatched={handleRecordInGameAdWatched}
         />
 
         {showCustomMatches && (
@@ -1036,6 +1406,7 @@ export default function App() {
             monetagZoneId={monetagConfig.zoneId}
             onClose={() => setShowCustomMatches(false)}
             onSignIn={() => void handleSignIn()}
+            onAdWatched={handleRecordInGameAdWatched}
             onToast={(msg, pts) => {
               if (pts !== undefined && pts > 0) {
                 triggerCelebration(pts, msg);

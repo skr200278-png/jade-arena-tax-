@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  Sparkles,
   Tag,
   Trash2,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { verifyFirebaseConnectivity } from '../../lib/firebase';
 import {
   addAdminRecordAsAdmin,
+  applyThousandAdEconomyAsAdmin,
   deleteAnnouncementAsAdmin,
   deleteCategoryAsAdmin,
   saveAnnouncementAsAdmin,
@@ -93,6 +95,7 @@ export function AdminSettingsPanel({
 
   const [checkingConn, setCheckingConn] = useState(false);
   const [syncingCmds, setSyncingCmds] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState(false);
   const [diagResult, setDiagResult] = useState<{
     firebaseOk: boolean;
     firebaseProjectId: string;
@@ -211,13 +214,13 @@ export function AdminSettingsPanel({
           maintenanceMessage:
             maintenanceMessage.trim() ||
             'Scheduled maintenance is in progress. Please check back shortly.',
-          dailyCheckinBase: Math.max(0, Number(dailyCheckinBase) || 75),
-          dailyCheckinStep: Math.max(0, Number(dailyCheckinStep) || 25),
-          referralBonusPoints: Math.max(0, Number(referralBonusPoints) || 500),
+          dailyCheckinBase: Math.max(0, Number(dailyCheckinBase) || 40),
+          dailyCheckinStep: Math.max(0, Number(dailyCheckinStep) || 10),
+          referralBonusPoints: Math.max(0, Number(referralBonusPoints) || 200),
           minAccountAgeMinutes: Math.max(0, Number(minAccountAgeMinutes) || 0),
-          conversionRatePtsPerUsd: Math.max(1, Number(conversionRate) || 1000),
-          minWithdrawalPts: Math.max(1, Number(minWithdrawal) || 1000),
-          withdrawalFeePct: Math.max(0, Math.min(50, Number(withdrawalFeePct) || 0)),
+          conversionRatePtsPerUsd: Math.max(1, Number(conversionRate) || 2000),
+          minWithdrawalPts: Math.max(1, Number(minWithdrawal) || 2000),
+          withdrawalFeePct: Math.max(0, Math.min(50, Number(withdrawalFeePct) || 5)),
           adminTelegramIds,
         },
         adminUser
@@ -231,8 +234,46 @@ export function AdminSettingsPanel({
     }
   };
 
+  const handleApplyEconomyPreset = async () => {
+    setApplyingPreset(true);
+    try {
+      const res = await applyThousandAdEconomyAsAdmin(adminUser);
+      await onRefresh();
+      onToast(
+        `Applied 1,000-Video / 2,000-PTS Economy (${res.updatedGames} games scaled, ${res.addedTasks} video quests added)`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to apply economy preset');
+    } finally {
+      setApplyingPreset(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <section className="rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/15 via-[#0D172B] to-emerald-500/10 p-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-1.5 font-display text-sm font-bold text-amber-300">
+              <Sparkles className="h-4 w-4" />
+              7–8 Day 1,000-Video / 2,000-Coin Economy Sync
+            </h2>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+              Syncs Min Withdraw (2,000 PTS), Referral (+200 PTS, max 3 paid), Daily Check-In (40+10), Monetag Watch Ad (+1 PTS, 60/day), Chest/Spin (+1 PTS &amp; XP, 20/day), Games (45–70 PTS, 4/day), and disables AdsGram without deleting players or Free Fire matches.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={applyingPreset}
+          onClick={() => void handleApplyEconomyPreset()}
+          className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-bold text-slate-950 active:scale-[0.98] disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${applyingPreset ? 'animate-spin' : ''}`} />
+          {applyingPreset ? 'Applying Economy Preset...' : 'Apply 1,000-Ad / 2,000-Coin Economy'}
+        </button>
+      </section>
+
       <form
         onSubmit={handleSaveSettings}
         className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-3.5"

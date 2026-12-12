@@ -163,6 +163,10 @@ export function AdminUsersPanel({
                     {u.balance.toLocaleString()} PTS · {u.gamesPlayed} plays ·{' '}
                     {u.referralsCount} refs
                   </p>
+                  <p className="mt-0.5 font-mono text-[10px] text-cyan-300 tabular-nums">
+                    Videos: {(u.adsWatchedCount ?? 0).toLocaleString()}/1,000 · Fast-Start:{' '}
+                    {(u.nonAdEarned ?? 0).toLocaleString()}/1,000
+                  </p>
                 </div>
               </div>
 

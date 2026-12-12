@@ -48,6 +48,26 @@ export function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
+export const MAX_NON_AD_COINS = 1000;
+export const MAX_PAID_REFERRALS = 3;
+export const REQUIRED_ADS_FOR_WITHDRAWAL = 1000;
+export const REFERRAL_UNLOCK_ADS = 3;
+export const REFERRER_MIN_ADS = 5;
+
+export function getUserNonAdEarned(user: UserProfile): number {
+  if (typeof user.nonAdEarned === 'number' && Number.isFinite(user.nonAdEarned)) {
+    return Math.max(0, Math.round(user.nonAdEarned));
+  }
+  const ads = typeof user.adsWatchedCount === 'number' ? user.adsWatchedCount : 0;
+  return Math.min(MAX_NON_AD_COINS, Math.max(0, Math.round(user.balance - ads)));
+}
+
+export function clampNonAdAward(user: UserProfile, rawAmount: number): number {
+  const earned = getUserNonAdEarned(user);
+  const remaining = Math.max(0, MAX_NON_AD_COINS - earned);
+  return Math.max(0, Math.min(Math.round(rawAmount), remaining));
+}
+
 export function todayDateString(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -118,6 +138,8 @@ export async function ensureUserProfile(
       gamesPlayed: 0,
       bestStreak: 0,
       balance: 100,
+      adsWatchedCount: 0,
+      nonAdEarned: 100,
       status: 'active',
       suspiciousFlag: false,
     };
@@ -136,7 +158,7 @@ export async function ensureUserProfile(
 
     await batch.commit();
 
-    // Anti-self-referral & dynamic bonus lookup when invited via link (?ref=uid&code=JADE-...)
+    // Anti-self-referral & video-gated bonus lookup when invited via link (?ref=uid&code=JADE-...)
     if (
       referrerUidParam &&
       referrerUidParam.trim().length > 2 &&
@@ -163,7 +185,7 @@ export async function ensureUserProfile(
           referredUid: uid,
           referredHandle: handle,
           bonusPoints: configuredBonus,
-          status: 'qualified',
+          status: 'pending',
           createdAt: serverTimestamp(),
         });
       } catch (refErr) {
@@ -441,9 +463,11 @@ export async function completeGameAndAward(params: {
   }
 
   const meetsMinimum = rawScore >= game.minScore;
-  const boundedReward = meetsMinimum
+  const rawReward = meetsMinimum
     ? Math.max(0, Math.min(game.maxRewardLimit, Math.min(1000, Math.round(pointsCandidate))))
     : 0;
+  const boundedReward = clampNonAdAward(user, rawReward);
+  const nextNonAdEarned = getUserNonAdEarned(user) + boundedReward;
 
   const scoreId = makeId('score');
   const ledgerId = makeId('led');
@@ -500,6 +524,7 @@ export async function completeGameAndAward(params: {
         level: nextLevel,
         rankTitle,
         gamesPlayed: user.gamesPlayed + 1,
+        nonAdEarned: nextNonAdEarned,
         lastLedgerId: ledgerId,
         updatedAt: serverTimestamp(),
       });
@@ -521,7 +546,8 @@ export async function completeGameAndAward(params: {
 
 export async function claimDailyCheckin(
   user: UserProfile,
-  settings: SystemSettings
+  settings: SystemSettings,
+  allowZeroOnCap = false
 ): Promise<number> {
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
@@ -532,8 +558,15 @@ export async function claimDailyCheckin(
   }
 
   const nextStreak = (user.bestStreak % 7) + 1;
-  const step = settings.dailyCheckinStep ?? 25;
-  const reward = Math.min(1000, settings.dailyCheckinBase + (nextStreak - 1) * step);
+  const step = settings.dailyCheckinStep ?? 10;
+  const rawReward = Math.min(1000, settings.dailyCheckinBase + (nextStreak - 1) * step);
+  const reward = clampNonAdAward(user, rawReward);
+  if (reward <= 0 && !allowZeroOnCap) {
+    throw new Error(
+      'Fast-Start bonus cap (1,000 PTS) reached! Earn the rest by watching completed video ads.'
+    );
+  }
+  const nextNonAdEarned = getUserNonAdEarned(user) + reward;
   const ledgerId = makeId('led');
   const newBalance = user.balance + reward;
 
@@ -557,6 +590,7 @@ export async function claimDailyCheckin(
       bestStreak: user.bestStreak + 1,
       xp: user.xp + 50,
       lastDailyClaimDate: today,
+      nonAdEarned: nextNonAdEarned,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -601,10 +635,21 @@ export async function claimTaskReward(
       throw new Error(`Play at least ${requiredPlays} game(s) to claim this task.`);
     }
   }
+  if (task.verificationMethod === 'ad_count') {
+    const requiredAds = Number(task.verificationTarget || '1');
+    const watched = user.adsWatchedCount ?? 0;
+    if (watched < requiredAds) {
+      throw new Error(
+        `Watch ${requiredAds} full video ads to unlock (${watched}/${requiredAds} watched).`
+      );
+    }
+  }
 
   const requiresReview = task.verificationMethod === 'manual_review' || forcePending;
   const claimId = `${task.id}_${user.uid}`;
-  const award = Math.min(1000, task.rewardPoints);
+  const rawAward = Math.min(1000, task.rewardPoints);
+  const award = clampNonAdAward(user, rawAward);
+  const nextNonAdEarned = getUserNonAdEarned(user) + award;
 
   try {
     const existingClaimSnap = await getDocs(
@@ -633,7 +678,7 @@ export async function claimTaskReward(
         userId: user.uid,
         userHandle: user.handle.slice(0, 40),
         taskTitle: task.title.slice(0, 100),
-        rewardPoints: award,
+        rewardPoints: rawAward,
         verificationProof: verificationProof.slice(0, 240),
         status: 'pending',
         createdAt: serverTimestamp(),
@@ -641,8 +686,6 @@ export async function claimTaskReward(
       return { status: 'pending', award: 0 };
     }
 
-    const ledgerId = makeId('led');
-    const newBalance = user.balance + award;
     const batch = writeBatch(db);
     batch.set(doc(db, 'task_claims', claimId), {
       id: claimId,
@@ -650,7 +693,7 @@ export async function claimTaskReward(
       userId: user.uid,
       userHandle: user.handle.slice(0, 40),
       taskTitle: task.title.slice(0, 100),
-      rewardPoints: award,
+      rewardPoints: rawAward,
       verificationProof: verificationProof.slice(0, 240),
       status: 'claimed',
       createdAt: serverTimestamp(),
@@ -659,25 +702,30 @@ export async function claimTaskReward(
       claimCount: increment(1),
       updatedAt: serverTimestamp(),
     });
-    batch.set(doc(db, 'point_ledger', ledgerId), {
-      id: ledgerId,
-      userId: user.uid,
-      userHandle: user.handle,
-      type: 'task',
-      amount: award,
-      balanceAfter: newBalance,
-      title: task.title.slice(0, 120),
-      subtitle: `${task.category} quest claimed`,
-      referenceId: claimId,
-      actorId: user.uid,
-      createdAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'users', user.uid), {
-      balance: newBalance,
-      xp: user.xp + 75,
-      lastLedgerId: ledgerId,
-      updatedAt: serverTimestamp(),
-    });
+    if (award > 0) {
+      const ledgerId = makeId('led');
+      const newBalance = user.balance + award;
+      batch.set(doc(db, 'point_ledger', ledgerId), {
+        id: ledgerId,
+        userId: user.uid,
+        userHandle: user.handle,
+        type: 'task',
+        amount: award,
+        balanceAfter: newBalance,
+        title: task.title.slice(0, 120),
+        subtitle: `${task.category} quest claimed`,
+        referenceId: claimId,
+        actorId: user.uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', user.uid), {
+        balance: newBalance,
+        xp: user.xp + 75,
+        nonAdEarned: nextNonAdEarned,
+        lastLedgerId: ledgerId,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
     return { status: 'claimed', award };
   } catch (err) {
@@ -691,14 +739,27 @@ export async function claimTaskReward(
 export async function claimReferralBonus(
   user: UserProfile,
   referral: ReferralItem,
-  settings?: SystemSettings
+  settings?: SystemSettings,
+  allowZeroOnCap = false
 ): Promise<number> {
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
+  if (referral.status === 'pending') {
+    throw new Error(
+      `Your friend must watch at least ${REFERRAL_UNLOCK_ADS} full video ads to unlock this referral.`
+    );
+  }
   if (referral.status !== 'qualified' || referral.referrerUid !== user.uid) {
     throw new Error('Referral is not eligible for payout.');
   }
+  const myAds = user.adsWatchedCount ?? 0;
+  if (myAds < REFERRER_MIN_ADS) {
+    throw new Error(
+      `Watch at least ${REFERRER_MIN_ADS} full video ads yourself (${myAds}/${REFERRER_MIN_ADS}) to claim referral bonuses.`
+    );
+  }
+
   const minAgeMins = settings?.minAccountAgeMinutes ?? 0;
   if (minAgeMins > 0) {
     const createdAtTs = referral.createdAt as { toDate?: () => Date } | undefined;
@@ -713,7 +774,17 @@ export async function claimReferralBonus(
     }
   }
 
-  const award = Math.min(1000, referral.bonusPoints);
+  const withinReferralCap = (user.referralsCount ?? 0) < MAX_PAID_REFERRALS;
+  const rawAward = withinReferralCap ? Math.min(1000, referral.bonusPoints) : 0;
+  const award = clampNonAdAward(user, rawAward);
+  if (award <= 0 && !allowZeroOnCap) {
+    throw new Error(
+      withinReferralCap
+        ? 'Fast-Start bonus cap (1,000 PTS) reached! Earn the remaining coins by completing video ads.'
+        : `Paid referral cap (${MAX_PAID_REFERRALS}/${MAX_PAID_REFERRALS}) reached! Complete video ads to earn toward 2,000 PTS.`
+    );
+  }
+  const nextNonAdEarned = getUserNonAdEarned(user) + award;
   const ledgerId = makeId('led');
   const newBalance = user.balance + award;
 
@@ -737,6 +808,7 @@ export async function claimReferralBonus(
       balance: newBalance,
       referralsCount: user.referralsCount + 1,
       referralEarnings: user.referralEarnings + award,
+      nonAdEarned: nextNonAdEarned,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -757,6 +829,12 @@ export async function submitWithdrawalRequest(params: {
   const { user, method, amountPoints, destination, settings } = params;
   if (user.status === 'suspended') {
     throw new Error('Suspended accounts cannot submit withdrawals.');
+  }
+  const watchedAds = user.adsWatchedCount ?? 0;
+  if (watchedAds < REQUIRED_ADS_FOR_WITHDRAWAL) {
+    throw new Error(
+      `Complete ${REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()} full video ads to unlock withdrawals (${watchedAds}/${REQUIRED_ADS_FOR_WITHDRAWAL}).`
+    );
   }
   if (amountPoints < settings.minWithdrawalPts) {
     throw new Error(
@@ -830,42 +908,63 @@ export async function submitWithdrawalRequest(params: {
 
 export async function claimRewardedAdBonus(params: {
   user: UserProfile;
-  rewardPoints: number;
+  rewardPoints?: number;
+  xpBonus?: number;
   providerName: string;
   zoneId: string;
   watchNumber: number;
+  sourceTitle?: string;
 }): Promise<number> {
-  const { user, rewardPoints, providerName, zoneId, watchNumber } = params;
+  const { user, xpBonus = 15, providerName, zoneId, watchNumber, sourceTitle } = params;
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
 
-  const boundedReward = Math.max(1, Math.min(250, Math.round(rewardPoints)));
+  // Strictly 1 PTS per completed video ad so 2,000 PTS is impossible before 1,000 ads
+  const boundedReward = 1;
+  const boundedXp = Math.max(15, Math.min(100, Math.round(xpBonus || 15)));
   const today = todayDateString();
   const ledgerId = makeId('led');
   const newBalance = user.balance + boundedReward;
+  const nextAdsWatched = (user.adsWatchedCount ?? 0) + 1;
 
   try {
+    let shouldQualifyReferral = false;
+    if (nextAdsWatched >= REFERRAL_UNLOCK_ADS) {
+      try {
+        const myRefSnap = await getDoc(doc(db, 'referrals', user.uid));
+        if (myRefSnap.exists() && myRefSnap.data()?.status === 'pending') {
+          shouldQualifyReferral = true;
+        }
+      } catch {
+        // Ignore if user has no referral attribution doc
+      }
+    }
+
     const batch = writeBatch(db);
     batch.set(doc(db, 'point_ledger', ledgerId), {
       id: ledgerId,
       userId: user.uid,
       userHandle: user.handle,
-      type: 'daily',
+      type: 'ad_watch',
       amount: boundedReward,
       balanceAfter: newBalance,
-      title: `${providerName.slice(0, 40)} Ad Reward`,
-      subtitle: `Zone ${zoneId} · Watch #${watchNumber}`,
-      referenceId: `ad_${today}_${watchNumber}`,
+      title: sourceTitle ? sourceTitle.slice(0, 80) : `${providerName.slice(0, 40)} Ad Reward`,
+      subtitle: `Video #${nextAdsWatched} · ${providerName} (${zoneId || 'verified'})`,
+      referenceId: `ad_${today}_${nextAdsWatched}_s${watchNumber}`,
       actorId: user.uid,
       createdAt: serverTimestamp(),
     });
     batch.update(doc(db, 'users', user.uid), {
       balance: newBalance,
-      xp: user.xp + 15,
+      xp: user.xp + boundedXp,
+      adsWatchedCount: nextAdsWatched,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
+    if (shouldQualifyReferral) {
+      batch.update(doc(db, 'referrals', user.uid), { status: 'qualified' });
+    }
     await batch.commit();
     return boundedReward;
   } catch (err) {

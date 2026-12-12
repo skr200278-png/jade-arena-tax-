@@ -23,8 +23,16 @@ import {
   INITIAL_SEED_GAMES,
   INITIAL_SEED_TASKS,
   NEW_LEVEL_UP_GAMES,
+  NEW_VIDEO_QUEST_TASKS,
 } from '../data/defaultTemplates';
-import { makeId, stripUndefined, todayDateString } from './userService';
+import { DEFAULT_MONETAG_ZONE_ID } from '../lib/monetag';
+import {
+  clampNonAdAward,
+  getUserNonAdEarned,
+  makeId,
+  stripUndefined,
+  todayDateString,
+} from './userService';
 import type {
   AdminActivityLogItem,
   AdminAnalyticsSummary,
@@ -325,6 +333,185 @@ export async function publishNewLevelUpGamesIfNeeded(
   }
 }
 
+export async function publishVideoQuestTasksIfNeeded(
+  adminUser: FirebaseUser,
+  force = false
+): Promise<number> {
+  const storageKey = `jadearena_seeded_video_quests:${auth.app.options.projectId || 'default'}`;
+  if (!force && typeof window !== 'undefined') {
+    try {
+      if (window.localStorage.getItem(storageKey) === 'done') {
+        return 0;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
+  try {
+    const snap = await getDocs(query(collection(db, 'tasks'), limit(100)));
+    const existingIds = new Set(snap.docs.map((d) => d.id));
+    const missing = NEW_VIDEO_QUEST_TASKS.filter((t) => !existingIds.has(t.id));
+
+    if (missing.length === 0) {
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(storageKey, 'done');
+        } catch {
+          // Ignore
+        }
+      }
+      return 0;
+    }
+
+    const batch = writeBatch(db);
+    for (const task of missing) {
+      batch.set(doc(db, 'tasks', task.id), {
+        ...task,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(storageKey, 'done');
+      } catch {
+        // Ignore
+      }
+    }
+
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'PUBLISH_VIDEO_QUESTS',
+      targetCollection: 'tasks',
+      targetId: missing.map((t) => t.id).join(','),
+      summary: `Added ${missing.length} Video Milestone Quests`,
+    });
+    return missing.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'publishVideoQuestTasksIfNeeded');
+  }
+}
+
+export async function applyThousandAdEconomyAsAdmin(
+  adminUser: FirebaseUser
+): Promise<{ updatedGames: number; addedTasks: number }> {
+  try {
+    const [settingsSnap, gamesSnap, adsSnap] = await Promise.all([
+      getDoc(doc(db, 'system_settings', 'global')),
+      getDocs(query(collection(db, 'games'), limit(100))),
+      getDocs(query(collection(db, 'advertisements'), limit(30))),
+    ]);
+
+    const currentSettings = settingsSnap.exists()
+      ? ({ ...DEFAULT_SYSTEM_SETTINGS, ...(settingsSnap.data() as Partial<SystemSettings>) })
+      : DEFAULT_SYSTEM_SETTINGS;
+
+    const batch = writeBatch(db);
+
+    batch.set(doc(db, 'system_settings', 'global'), {
+      ...stripUndefined(currentSettings as unknown as Record<string, unknown>),
+      dailyCheckinBase: 40,
+      dailyCheckinStep: 10,
+      referralBonusPoints: 200,
+      minAccountAgeMinutes: 0,
+      conversionRatePtsPerUsd: 2000,
+      minWithdrawalPts: 2000,
+      withdrawalFeePct: 5,
+      updatedAt: serverTimestamp(),
+      updatedBy: adminUser.uid,
+    });
+
+    let updatedGames = 0;
+    gamesSnap.forEach((d) => {
+      const g = d.data() as GameItem;
+      const needsRescale =
+        g.rewardPoints < 35 ||
+        g.rewardPoints > 65 ||
+        g.maxRewardLimit < 50 ||
+        g.maxRewardLimit > 85 ||
+        g.dailyPlayLimit !== 4;
+      if (needsRescale) {
+        const seedMatch = INITIAL_SEED_GAMES.find(
+          (s) => s.id === g.id || (g.templateType && s.templateType === g.templateType)
+        );
+        batch.update(doc(db, 'games', g.id), {
+          rewardPoints: seedMatch?.rewardPoints ?? 45,
+          maxRewardLimit: seedMatch?.maxRewardLimit ?? 65,
+          dailyPlayLimit: 4,
+          updatedAt: serverTimestamp(),
+        });
+        updatedGames++;
+      }
+    });
+
+    // Disable any leftover AdsGram ad slots since only Monetag is active
+    adsSnap.docs.forEach((d) => {
+      const ad = d.data() as AdvertisementItem;
+      if (ad.providerName.toLowerCase().includes('adsgram') && ad.active) {
+        batch.update(doc(db, 'advertisements', ad.id), {
+          active: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+
+    const monetagRewarded = adsSnap.docs
+      .map((d) => d.data() as AdvertisementItem)
+      .find(
+        (ad) =>
+          ad.placementType !== 'banner' &&
+          !ad.providerName.toLowerCase().includes('adsgram')
+      );
+
+    if (monetagRewarded) {
+      batch.update(doc(db, 'advertisements', monetagRewarded.id), {
+        placementType: 'rewarded_video',
+        rewardPerView: 1,
+        dailyUserLimit: 60,
+        active: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const newAdId = makeId('ad');
+      batch.set(doc(db, 'advertisements', newAdId), {
+        id: newAdId,
+        providerName: 'Monetag',
+        placementName: 'Watch Ad & Earn',
+        sdkOrSlotId: DEFAULT_MONETAG_ZONE_ID,
+        placementType: 'rewarded_video',
+        rewardPerView: 1,
+        dailyUserLimit: 60,
+        verifiedImpressions: 0,
+        verifiedRevenueUsd: 0,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
+    const addedTasks = await publishVideoQuestTasksIfNeeded(adminUser, true);
+
+    await writeAdminLog({
+      adminUid: adminUser.uid,
+      adminEmail: adminUser.email || 'admin',
+      action: 'APPLY_THOUSAND_AD_ECONOMY',
+      targetCollection: 'system_settings',
+      targetId: 'global',
+      summary: `Synced Strict 1,000-Ad / 2,000-Coin Economy (+200 PTS referral, max 3 paid; ${updatedGames} games, ${addedTasks} quests)`,
+    });
+
+    return { updatedGames, addedTasks };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'applyThousandAdEconomyAsAdmin');
+  }
+}
+
 export async function listAllGamesForAdmin(): Promise<GameItem[]> {
   try {
     const snap = await getDocs(query(collection(db, 'games'), limit(100)));
@@ -602,45 +789,65 @@ export async function reviewTaskClaimAsAdmin(params: {
       return;
     }
 
-    const userSnap = await getDoc(doc(db, 'users', claim.userId));
+    const [userSnap, taskSnap] = await Promise.all([
+      getDoc(doc(db, 'users', claim.userId)),
+      getDoc(doc(db, 'tasks', claim.taskId)),
+    ]);
     if (!userSnap.exists()) {
       throw new Error('Player account no longer exists.');
     }
     const targetUser = userSnap.data() as UserProfile;
-    const award = Math.max(0, Math.min(1000, claim.rewardPoints));
+    const award = clampNonAdAward(targetUser, claim.rewardPoints);
     const ledgerId = makeId('led');
     const newBalance = targetUser.balance + award;
+    const nextNonAd = getUserNonAdEarned(targetUser) + award;
 
     const batch = writeBatch(db);
     batch.update(doc(db, 'task_claims', claim.id), {
       status: 'claimed',
-      reviewNote: (note || 'Verified by Admin').slice(0, 240),
+      reviewNote: (
+        note ||
+        (award > 0
+          ? 'Verified by Admin'
+          : 'Verified by Admin (1,000 Fast-Start PTS cap reached)')
+      ).slice(0, 240),
       reviewedBy: adminUser.uid,
       reviewedAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'tasks', claim.taskId), {
-      claimCount: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-    batch.set(doc(db, 'point_ledger', ledgerId), {
-      id: ledgerId,
-      userId: targetUser.uid,
-      userHandle: targetUser.handle,
-      type: 'task',
-      amount: award,
-      balanceAfter: newBalance,
-      title: claim.taskTitle.slice(0, 120),
-      subtitle: 'Social proof verified by Admin',
-      referenceId: claim.id,
-      actorId: adminUser.uid,
-      createdAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'users', targetUser.uid), {
-      balance: newBalance,
-      xp: targetUser.xp + 75,
-      lastLedgerId: ledgerId,
-      updatedAt: serverTimestamp(),
-    });
+    if (taskSnap.exists()) {
+      batch.update(doc(db, 'tasks', claim.taskId), {
+        claimCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (award > 0) {
+      batch.set(doc(db, 'point_ledger', ledgerId), {
+        id: ledgerId,
+        userId: targetUser.uid,
+        userHandle: targetUser.handle,
+        type: 'task',
+        amount: award,
+        balanceAfter: newBalance,
+        title: claim.taskTitle.slice(0, 120),
+        subtitle: 'Social proof verified by Admin',
+        referenceId: claim.id,
+        actorId: adminUser.uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', targetUser.uid), {
+        balance: newBalance,
+        xp: targetUser.xp + 75,
+        nonAdEarned: nextNonAd,
+        lastLedgerId: ledgerId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(doc(db, 'users', targetUser.uid), {
+        xp: targetUser.xp + 75,
+        nonAdEarned: nextNonAd,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
 
     await writeAdminLog({

@@ -53,7 +53,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'name', 'handle', 'avatar', 'telegramId', 'level', 'xp', 'xpNext',
           'rankTitle', 'referralCode', 'referralsCount', 'referralEarnings',
-          'gamesPlayed', 'bestStreak', 'balance', 'lastDailyClaimDate', 'lastLedgerId',
+          'gamesPlayed', 'bestStreak', 'balance', 'adsWatchedCount', 'nonAdEarned',
+          'lastDailyClaimDate', 'lastLedgerId',
           'status', 'suspiciousFlag', 'suspiciousReason', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -71,6 +72,8 @@ service cloud.firestore {
         data.gamesPlayed is number && data.gamesPlayed >= 0 &&
         data.bestStreak is number && data.bestStreak >= 0 &&
         data.balance is number && data.balance >= 0 &&
+        (!('adsWatchedCount' in data) || (data.adsWatchedCount is number && data.adsWatchedCount >= 0)) &&
+        (!('nonAdEarned' in data) || (data.nonAdEarned is number && data.nonAdEarned >= 0)) &&
         (!('lastDailyClaimDate' in data) || (data.lastDailyClaimDate is string && data.lastDailyClaimDate.size() <= 20)) &&
         (!('lastLedgerId' in data) || (data.lastLedgerId is string && data.lastLedgerId.size() <= 128)) &&
         data.status in ['active', 'suspended'] &&
@@ -82,6 +85,8 @@ service cloud.firestore {
       return isValidUserDoc(data) &&
         data.uid == uid &&
         data.balance == 100 &&
+        (!('adsWatchedCount' in data) || data.adsWatchedCount == 0) &&
+        (!('nonAdEarned' in data) || data.nonAdEarned == 100) &&
         data.level == 1 &&
         data.gamesPlayed == 0 &&
         data.bestStreak == 0 &&
@@ -101,6 +106,19 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/point_ledger/$(data.lastLedgerId)).data.balanceAfter == data.balance &&
         data.balance == existing().balance + getAfter(/databases/$(database)/documents/point_ledger/$(data.lastLedgerId)).data.amount &&
         getAfter(/databases/$(database)/documents/point_ledger/$(data.lastLedgerId)).data.amount <= 1000;
+    }
+
+    function hasValidNonAdIncrement() {
+      return incoming().balance >= existing().balance &&
+        (
+          !('nonAdEarned' in existing())
+            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= 1000)
+            : (
+                'nonAdEarned' in incoming() &&
+                incoming().nonAdEarned == existing().nonAdEarned + (incoming().balance - existing().balance) &&
+                incoming().nonAdEarned <= 1000
+              )
+        );
     }
 
     function isValidAdminDoc(data, adminUid) {
@@ -203,7 +221,7 @@ service cloud.firestore {
         (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
         data.maxClaims is number && data.maxClaims >= 1 &&
         data.claimCount is number && data.claimCount >= 0 &&
-        data.verificationMethod in ['instant', 'link_visit', 'code_quiz', 'play_count', 'manual_review'] &&
+        data.verificationMethod in ['instant', 'link_visit', 'code_quiz', 'play_count', 'ad_count', 'manual_review'] &&
         (!('verificationTarget' in data) || (data.verificationTarget is string && data.verificationTarget.size() <= 500)) &&
         data.active is bool;
     }
@@ -232,7 +250,7 @@ service cloud.firestore {
         isValidId(data.id) &&
         isValidId(data.userId) &&
         data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 40 &&
-        data.type in ['game', 'task', 'daily', 'referral', 'withdrawal', 'admin_credit', 'admin_debit', 'custom_entry', 'custom_prize'] &&
+        data.type in ['game', 'task', 'daily', 'ad_watch', 'referral', 'withdrawal', 'admin_credit', 'admin_debit', 'custom_entry', 'custom_prize'] &&
         data.amount is number && data.amount >= -1000000 && data.amount <= 1000000 &&
         data.balanceAfter is number && data.balanceAfter >= 0 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
@@ -250,7 +268,7 @@ service cloud.firestore {
         isValidId(data.referredUid) &&
         (!('referredHandle' in data) || (data.referredHandle is string && data.referredHandle.size() <= 40)) &&
         data.bonusPoints is number && data.bonusPoints >= 0 && data.bonusPoints <= 1000 &&
-        data.status in ['qualified', 'credited', 'flagged'] &&
+        data.status in ['pending', 'qualified', 'credited', 'flagged'] &&
         (!('suspiciousReason' in data) || (data.suspiciousReason is string && data.suspiciousReason.size() <= 240));
     }
 
@@ -432,18 +450,31 @@ service cloud.firestore {
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'telegramId', 'updatedAt']) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'level', 'rankTitle', 'gamesPlayed', 'lastLedgerId', 'updatedAt']) &&
-                hasValidAtomicLedgerAfter(userId, incoming())
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'level', 'rankTitle', 'gamesPlayed', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
+                hasValidNonAdIncrement() &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'game'
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'bestStreak', 'xp', 'lastDailyClaimDate', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'bestStreak', 'xp', 'lastDailyClaimDate', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 (!('lastDailyClaimDate' in existing()) || incoming().lastDailyClaimDate != existing().lastDailyClaimDate) &&
                 incoming().bestStreak == existing().bestStreak + 1 &&
-                hasValidAtomicLedgerAfter(userId, incoming())
+                hasValidNonAdIncrement() &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'daily'
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'lastLedgerId', 'updatedAt']) &&
-                hasValidAtomicLedgerAfter(userId, incoming())
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
+                hasValidNonAdIncrement() &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'task'
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'adsWatchedCount', 'lastLedgerId', 'updatedAt']) &&
+                (!('adsWatchedCount' in existing()) ? incoming().adsWatchedCount == 1 : incoming().adsWatchedCount == existing().adsWatchedCount + 1) &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'ad_watch' &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.amount == 1
               ) ||
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['gamesPlayed', 'xp', 'level', 'rankTitle', 'updatedAt']) &&
@@ -453,14 +484,20 @@ service cloud.firestore {
                 incoming().xp <= existing().xp + 50
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'referralsCount', 'referralEarnings', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'referralsCount', 'referralEarnings', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 incoming().referralsCount == existing().referralsCount + 1 &&
-                incoming().referralEarnings >= existing().referralEarnings &&
-                hasValidAtomicLedgerAfter(userId, incoming())
+                incoming().referralEarnings == existing().referralEarnings + (incoming().balance - existing().balance) &&
+                (existing().referralsCount < 3 || incoming().balance == existing().balance) &&
+                hasValidNonAdIncrement() &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'referral'
               ) ||
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastLedgerId', 'updatedAt']) &&
-                hasValidAtomicLedgerAfter(userId, incoming())
+                incoming().balance < existing().balance &&
+                hasValidAtomicLedgerAfter(userId, incoming()) &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type in ['withdrawal', 'custom_entry'] &&
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.amount < 0
               )
             )
           )
@@ -609,8 +646,9 @@ service cloud.firestore {
           (
             incoming().userId == request.auth.uid &&
             incoming().actorId == request.auth.uid &&
-            incoming().type in ['game', 'task', 'daily', 'referral', 'withdrawal', 'custom_entry'] &&
+            incoming().type in ['game', 'task', 'daily', 'ad_watch', 'referral', 'withdrawal', 'custom_entry'] &&
             incoming().amount <= 1000 &&
+            (incoming().type != 'ad_watch' || incoming().amount == 1) &&
             (incoming().type != 'withdrawal' || incoming().amount < 0) &&
             (incoming().type != 'custom_entry' || (
               incoming().amount < 0 &&
@@ -622,7 +660,7 @@ service cloud.firestore {
               getAfter(/databases/$(database)/documents/custom_match_entries/$(incoming().referenceId)).data.userId == request.auth.uid &&
               getAfter(/databases/$(database)/documents/custom_match_entries/$(incoming().referenceId)).data.entryFeePaid == -incoming().amount
             )) &&
-            (incoming().type != 'task' || ('referenceId' in incoming() && incoming().referenceId is string && incoming().referenceId.size() >= 3 && incoming().referenceId.size() <= 260 && existsAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)) && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.status == 'claimed' && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.userId == request.auth.uid && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.rewardPoints == incoming().amount)) &&
+            (incoming().type != 'task' || ('referenceId' in incoming() && incoming().referenceId is string && incoming().referenceId.size() >= 3 && incoming().referenceId.size() <= 260 && existsAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)) && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.status == 'claimed' && getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.userId == request.auth.uid && incoming().amount >= 0 && incoming().amount <= getAfter(/databases/$(database)/documents/task_claims/$(incoming().referenceId)).data.rewardPoints)) &&
             (incoming().type != 'game' || ('referenceId' in incoming() && isValidId(incoming().referenceId) && existsAfter(/databases/$(database)/documents/game_scores/$(incoming().referenceId)))) &&
             (incoming().type != 'referral' || (
               'referenceId' in incoming() &&
@@ -631,7 +669,12 @@ service cloud.firestore {
               get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.referrerUid == request.auth.uid &&
               get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.status == 'qualified' &&
               getAfter(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.status == 'credited' &&
-              incoming().amount == get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.bonusPoints
+              incoming().amount >= 0 &&
+              incoming().amount <= get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.bonusPoints &&
+              (
+                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referralsCount < 3 ||
+                incoming().amount == 0
+              )
             ))
           )
         );
@@ -644,13 +687,13 @@ service cloud.firestore {
         existing().referredUid == request.auth.uid ||
         isAdmin()
       );
-      allow list: if isSignedIn() && (resource.data.referrerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid || isAdmin());
       allow create: if isSignedIn() && isValidId(referralId) && isValidReferral(incoming()) &&
         referralId == request.auth.uid &&
         incoming().referredUid == request.auth.uid &&
         incoming().referrerUid != request.auth.uid &&
         exists(/databases/$(database)/documents/users/$(incoming().referrerUid)) &&
-        incoming().status == 'qualified' &&
+        incoming().status == 'pending' &&
         incoming().createdAt == request.time;
       allow update: if isSignedIn() && isValidId(referralId) && isValidReferral(incoming()) &&
         incoming().createdAt == existing().createdAt &&
@@ -659,10 +702,22 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
+            existing().referredUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'qualified' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            'adsWatchedCount' in getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.adsWatchedCount >= 3
+          ) ||
+          (
             existing().referrerUid == request.auth.uid &&
             existing().status == 'qualified' &&
             incoming().status == 'credited' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            'adsWatchedCount' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adsWatchedCount >= 5
           )
         );
       allow delete: if false;
@@ -678,6 +733,13 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+        (
+          isAdmin() ||
+          (
+            'adsWatchedCount' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adsWatchedCount >= 1000
+          )
+        ) &&
         (!exists(/databases/$(database)/documents/system_settings/global) || incoming().amountPoints >= get(/databases/$(database)/documents/system_settings/global).data.minWithdrawalPts) &&
         existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().amountPoints &&

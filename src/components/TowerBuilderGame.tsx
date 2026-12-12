@@ -67,6 +67,7 @@ interface TowerBuilderProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adFree?: boolean;
+  onAdWatched?: (provider: string, source: string) => void;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
 
@@ -79,6 +80,7 @@ export function TowerBuilderGame({
   adsGramBlockId,
   telegramUserId,
   adFree = false,
+  onAdWatched,
   onFinish,
 }: TowerBuilderProps) {
   const storageKey = `jadearena_tower_builder_v1:${userKey}`;
@@ -163,6 +165,9 @@ export function TowerBuilderGame({
         setStatusNote(adRes.message || 'Complete the ad to claim your tower boost.');
         playSound('miss', soundEnabled);
         return;
+      }
+      if (adRes.provider && adRes.provider !== 'Admin Ad-Free') {
+        onAdWatched?.(adRes.provider, `Tower Builder · ${type}`);
       }
 
       if (type === 'cash') {
@@ -296,7 +301,7 @@ export function TowerBuilderGame({
             <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
           <span className="text-slate-400">
-            {adFree ? 'Ad-Free Admin' : 'AdsGram 64842 + Monetag'}
+            {adFree ? 'Ad-Free Admin' : 'Monetag Video (+1 PTS)'}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">

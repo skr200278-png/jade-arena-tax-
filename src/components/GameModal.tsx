@@ -34,6 +34,7 @@ interface GameModalProps {
   soundEnabled: boolean;
   previewMode?: boolean;
   adFree?: boolean;
+  nonAdCapReached?: boolean;
   monetagZoneId?: string;
   adsGramBlockId?: string;
   telegramUserId?: string;
@@ -41,8 +42,14 @@ interface GameModalProps {
   adViewsRemaining?: number;
   watchingBonusAd?: boolean;
   onClose: () => void;
-  onClaimReward: (game: GameItem, rawScore: number, pointsCandidate: number) => Promise<void> | void;
+  onClaimReward: (
+    game: GameItem,
+    rawScore: number,
+    pointsCandidate: number,
+    watchedClaimAd?: boolean
+  ) => Promise<void> | void;
   onWatchBonusAd?: () => Promise<void> | void;
+  onAdWatched?: (provider: string, source: string) => void;
 }
 
 type Stage = 'intro' | 'playing' | 'summary';
@@ -52,15 +59,17 @@ export function GameModal({
   soundEnabled,
   previewMode = false,
   adFree = false,
+  nonAdCapReached = false,
   monetagZoneId,
   adsGramBlockId,
   telegramUserId,
-  adBonusPts = 50,
+  adBonusPts = 1,
   adViewsRemaining = 0,
   watchingBonusAd = false,
   onClose,
   onClaimReward,
   onWatchBonusAd,
+  onAdWatched,
 }: GameModalProps) {
   const [stage, setStage] = useState<Stage>('intro');
   const [rawScore, setRawScore] = useState(0);
@@ -111,7 +120,7 @@ export function GameModal({
     setStage('playing');
   };
 
-  const skipClaimAd = adFree || fallbackReady || isWithinAdCooldown();
+  const shouldOfferClaimAd = !adFree && !fallbackReady && !isWithinAdCooldown();
 
   const handleClaim = async () => {
     if (previewMode) {
@@ -120,11 +129,12 @@ export function GameModal({
     }
     setClaiming(true);
     setAdStatusNote('');
+    let watchedClaimAd = false;
     try {
-      if (earnedPoints > 0 && !skipClaimAd) {
+      if (shouldOfferClaimAd) {
         const adResult = await showMonetagRewardedAd({
           zoneId: monetagZoneId,
-          ymid: telegramUserId,
+          ymid: `${telegramUserId || 'guest'}_gc_${Date.now().toString(36)}`,
         });
         if (!adResult.ok) {
           if (adResult.reason === 'skipped') {
@@ -132,11 +142,16 @@ export function GameModal({
             return;
           }
           setFallbackReady(true);
-          setAdStatusNote('Ad unavailable on this connection. Tap Claim below to collect.');
+          setAdStatusNote(
+            nonAdCapReached
+              ? 'Ad unavailable right now (0 video bonus). Tap below to save round, or retry Watch Extra Video.'
+              : 'Ad unavailable on this connection. Tap Claim below to collect.'
+          );
           return;
         }
+        watchedClaimAd = true;
       }
-      await onClaimReward(game, rawScore, earnedPoints);
+      await onClaimReward(game, rawScore, earnedPoints, watchedClaimAd);
     } finally {
       setClaiming(false);
     }
@@ -268,6 +283,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
         );
@@ -282,6 +298,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
         );
@@ -296,6 +313,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
         );
@@ -310,6 +328,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
         );
@@ -407,13 +426,27 @@ export function GameModal({
               </h3>
               <p className="mt-1 text-sm text-slate-400">{summaryNote}</p>
 
-              <div className="my-5 rounded-2xl border border-white/[0.08] bg-[#070D19]/80 py-4">
+              <div className="my-5 rounded-2xl border border-white/[0.08] bg-[#070D19]/80 px-4 py-4">
                 <div className="text-xs font-medium text-slate-400">
-                  {previewMode ? 'Simulated Reward' : 'Reward Earned'}
+                  {previewMode
+                    ? 'Simulated Reward'
+                    : nonAdCapReached
+                      ? 'Ad-Only Phase (Fast-Start Cap 1,000 Reached)'
+                      : 'Game Fast-Start Bonus'}
                 </div>
                 <div className="mt-1 flex items-center justify-center gap-2 font-mono text-3xl font-bold text-amber-400 tabular-nums">
-                  <Coins className="h-6 w-6 text-amber-400" />+{earnedPoints} PTS
+                  <Coins className="h-6 w-6 text-amber-400" />
+                  {nonAdCapReached && !previewMode
+                    ? shouldOfferClaimAd
+                      ? `+${adBonusPts} PTS + 1 Video`
+                      : '+0 PTS'
+                    : `+${earnedPoints} PTS`}
                 </div>
+                {!previewMode && shouldOfferClaimAd && !nonAdCapReached && (
+                  <p className="mt-1.5 font-mono text-[11px] font-semibold text-emerald-300">
+                    + {adBonusPts} PTS &amp; +1 Video on Claim Ad
+                  </p>
+                )}
               </div>
 
               {adStatusNote && (
@@ -435,9 +468,13 @@ export function GameModal({
                       ? adFree
                         ? 'Crediting...'
                         : 'Loading Ad & Crediting...'
-                      : earnedPoints > 0 && !skipClaimAd
-                        ? `Watch Ad & Claim +${earnedPoints} PTS`
-                        : `Claim +${earnedPoints} PTS`}
+                      : nonAdCapReached
+                        ? shouldOfferClaimAd
+                          ? `Watch Ad (+${adBonusPts} PTS & +1 Video)`
+                          : 'Save Round (+0 PTS)'
+                        : shouldOfferClaimAd
+                          ? `Watch Ad (+${adBonusPts} PTS) & Claim +${earnedPoints}`
+                          : `Claim +${earnedPoints} PTS`}
                 </button>
                 {!previewMode && !adFree && onWatchBonusAd && adViewsRemaining > 0 && (
                   <button
@@ -449,7 +486,7 @@ export function GameModal({
                     <Coins className="h-4 w-4" />
                     {watchingBonusAd
                       ? 'Playing Bonus Ad...'
-                      : `Watch Extra Ad (+${adBonusPts} PTS)`}
+                      : `Watch Extra Video (+${adBonusPts} PTS & +1 Video)`}
                   </button>
                 )}
                 <button

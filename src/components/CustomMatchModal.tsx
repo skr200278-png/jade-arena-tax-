@@ -28,6 +28,7 @@ interface CustomMatchModalProps {
   onClose: () => void;
   onSignIn: () => void;
   onToast: (msg: string, pts?: number) => void;
+  onAdWatched?: (provider: string, source: string) => void;
 }
 
 export function CustomMatchModal({
@@ -40,6 +41,7 @@ export function CustomMatchModal({
   onClose,
   onSignIn,
   onToast,
+  onAdWatched,
 }: CustomMatchModalProps) {
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [ffUid, setFfUid] = useState('');
@@ -91,12 +93,15 @@ export function CustomMatchModal({
     try {
       // Optionally show a quick rewarded ad before revealing Room ID (fails open if no fill so players never miss a match)
       if (!adFree) {
-        await showInGameRewardedAd({
+        const adRes = await showInGameRewardedAd({
           adsGramBlockId,
           monetagZoneId,
           ymid: profile.telegramId || profile.uid,
           adFree,
         }).catch(() => undefined);
+        if (adRes?.ok && adRes.provider && adRes.provider !== 'Admin Ad-Free') {
+          onAdWatched?.(adRes.provider, `${match.title} · Room Ad`);
+        }
       }
       const secret = await fetchCustomMatchRoomSecret(match.id);
       setSecretsMap((prev) => ({ ...prev, [match.id]: secret }));

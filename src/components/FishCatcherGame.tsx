@@ -70,6 +70,7 @@ interface FishCatcherProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adFree?: boolean;
+  onAdWatched?: (provider: string, source: string) => void;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
 
@@ -82,6 +83,7 @@ export function FishCatcherGame({
   adsGramBlockId,
   telegramUserId,
   adFree = false,
+  onAdWatched,
   onFinish,
 }: FishCatcherProps) {
   const storageKey = `jadearena_fish_catcher_v1:${userKey}`;
@@ -184,6 +186,9 @@ export function FishCatcherGame({
         setStatusNote(adRes.message || 'Complete the ad to claim your reward.');
         playSound('miss', soundEnabled);
         return;
+      }
+      if (adRes.provider && adRes.provider !== 'Admin Ad-Free') {
+        onAdWatched?.(adRes.provider, `Fish Catcher · ${type}`);
       }
 
       if (type === 'coins') {
@@ -309,7 +314,7 @@ export function FishCatcherGame({
             <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
           <span className="text-slate-400">
-            {adFree ? 'Ad-Free Admin' : 'AdsGram 64842 + Monetag'}
+            {adFree ? 'Ad-Free Admin' : 'Monetag Video (+1 PTS)'}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
