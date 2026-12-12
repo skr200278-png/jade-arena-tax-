@@ -112,7 +112,9 @@ export function HomeView({
   ).toFixed(2);
   const today = todayDateString();
   const todayClaimed = profile?.lastDailyClaimDate === today;
-  const streakIndex = (profile?.bestStreak ?? 0) % 7;
+  const streak = profile?.bestStreak ?? 0;
+  const completedInCycle =
+    todayClaimed && streak > 0 ? ((streak - 1) % 7) + 1 : streak % 7;
   const step = settings.dailyCheckinStep ?? 10;
   const adsPct = Math.min(
     100,
@@ -127,7 +129,7 @@ export function HomeView({
   const days = Array.from({ length: 7 }, (_, i) => {
     const dayNum = i + 1;
     const reward = Math.min(1000, settings.dailyCheckinBase + i * step);
-    const claimed = i < streakIndex || (todayClaimed && i === streakIndex);
+    const claimed = i < completedInCycle;
     return { day: dayNum, reward, claimed };
   });
 
@@ -323,7 +325,7 @@ export function HomeView({
 
         <div className="grid grid-cols-7 gap-1.5">
           {days.map((item) => {
-            const isNext = !todayClaimed && item.day === streakIndex + 1;
+            const isNext = !todayClaimed && item.day === completedInCycle + 1;
             return (
               <div
                 key={item.day}

@@ -322,6 +322,7 @@ export interface CustomMatchItem {
   rulesNote?: string;
   winnerSummary?: string;
   status: CustomMatchStatus;
+  bannerThemeUrl?: string;
   active: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;

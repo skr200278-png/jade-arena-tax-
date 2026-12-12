@@ -279,8 +279,18 @@ export function AdminCustomMatchesPanel({
           {matches.map((m) => (
             <div
               key={m.id}
-              className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-3"
+              className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-3"
             >
+              {m.bannerThemeUrl && (
+                <div className="mb-2.5 h-24 w-full overflow-hidden rounded-xl border border-white/10 bg-black/40">
+                  <img
+                    src={m.bannerThemeUrl}
+                    alt={m.title}
+                    className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              )}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">

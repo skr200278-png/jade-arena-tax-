@@ -180,8 +180,18 @@ export function CustomMatchModal({
               return (
                 <div
                   key={match.id}
-                  className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/95 p-3.5"
+                  className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0D172B]/95 p-3.5"
                 >
+                  {match.bannerThemeUrl && (
+                    <div className="mb-3 h-28 w-full overflow-hidden rounded-xl border border-amber-400/30 bg-black/50">
+                      <img
+                        src={match.bannerThemeUrl}
+                        alt={match.title}
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  )}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">

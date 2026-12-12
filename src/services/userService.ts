@@ -48,7 +48,7 @@ export function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
-export const MAX_NON_AD_COINS = 1000;
+export const MAX_NON_AD_COINS = 1500;
 export const MAX_PAID_REFERRALS = 3;
 export const REQUIRED_ADS_FOR_WITHDRAWAL = 1000;
 export const REFERRAL_UNLOCK_ADS = 3;
@@ -591,7 +591,7 @@ export async function claimDailyCheckin(
   const reward = clampNonAdAward(user, rawReward);
   if (reward <= 0 && !allowZeroOnCap) {
     throw new Error(
-      'Fast-Start bonus cap (1,000 PTS) reached! Earn the rest by watching completed video ads.'
+      'Fast-Start bonus cap (1,500 PTS) reached! Earn the rest by watching completed video ads.'
     );
   }
   const nextNonAdEarned = getUserNonAdEarned(user) + reward;
@@ -808,7 +808,7 @@ export async function claimReferralBonus(
   if (award <= 0 && !allowZeroOnCap) {
     throw new Error(
       withinReferralCap
-        ? 'Fast-Start bonus cap (1,000 PTS) reached! Earn the remaining coins by completing video ads.'
+        ? 'Fast-Start bonus cap (1,500 PTS) reached! Earn the remaining coins by completing video ads.'
         : `Paid referral cap (${MAX_PAID_REFERRALS}/${MAX_PAID_REFERRALS}) reached! Complete video ads to earn toward 2,000 PTS.`
     );
   }

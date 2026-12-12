@@ -27,6 +27,7 @@ import {
   DAILY_WATCH_AD_LIMIT,
   getBoosterCooldownRemainingSec,
   getDailyBoosterCount,
+  getGlobalAdCooldownRemainingSec,
   getWatchAdCooldownRemainingSec,
   incrementDailyBoosterCount,
   markAdCompleted,
@@ -618,10 +619,19 @@ export default function App() {
     }
     if (claimingDaily) return;
 
+    const cooldownRem = !isAdmin ? getGlobalAdCooldownRemainingSec() : 0;
+    if (cooldownRem > 0) {
+      showRewardToast(
+        `Please wait ${cooldownRem}s before claiming Daily Check-In.`
+      );
+      return;
+    }
+
     setClaimingDaily(true);
     playSound('tap', soundEnabled);
     try {
       let watchedDailyAd = false;
+      let adUnavailableFallback = false;
       if (!isAdmin) {
         const nextWatchIdx = (profile.adsWatchedCount ?? 0) + 1;
         const adRes = await showInGameRewardedAd({
@@ -630,15 +640,29 @@ export default function App() {
           adFree: isAdmin,
         });
         if (!adRes.ok) {
-          showRewardToast(
-            adRes.message || 'Complete the video ad to claim Daily Check-In.'
-          );
-          return;
+          if (adRes.reason === 'skipped') {
+            showRewardToast(
+              adRes.message || 'Complete the video ad to claim Daily Check-In.'
+            );
+            return;
+          }
+          if (getUserNonAdEarned(profile) >= MAX_NON_AD_COINS) {
+            showRewardToast(
+              'Fast-Start cap (1,000 PTS) reached — complete a Monetag video ad for +1 PTS.'
+            );
+            return;
+          }
+          adUnavailableFallback = true;
+        } else {
+          watchedDailyAd = true;
         }
-        watchedDailyAd = true;
       }
 
-      const dailyAward = await claimDailyCheckin(profile, settings, watchedDailyAd);
+      const dailyAward = await claimDailyCheckin(
+        profile,
+        settings,
+        watchedDailyAd || isAdmin
+      );
       let adBonus = 0;
       if (watchedDailyAd && !isAdmin) {
         markAdCompleted();
@@ -665,12 +689,27 @@ export default function App() {
       }
 
       const totalAward = dailyAward + adBonus;
-      triggerCelebration(
-        totalAward,
-        watchedDailyAd ? 'Daily Check-In + Video Claimed' : 'Daily Check-In Claimed'
-      );
+      if (totalAward > 0) {
+        triggerCelebration(
+          totalAward,
+          watchedDailyAd
+            ? 'Daily Check-In + Video Claimed'
+            : adUnavailableFallback
+              ? 'Daily Check-In Claimed (Ad unavailable · +0 Video)'
+              : 'Daily Check-In Claimed'
+        );
+      } else {
+        showRewardToast('Daily Check-In streak updated (+0 Fast-Start cap reached)');
+      }
     } catch (err) {
-      showRewardToast(err instanceof Error ? err.message : 'Daily reward unavailable');
+      const msg = err instanceof Error ? err.message : 'Daily reward unavailable';
+      if (msg.toLowerCase().includes('permission')) {
+        showRewardToast(
+          'Permission error — publish the latest firestore.rules in Firebase Console.'
+        );
+      } else {
+        showRewardToast(msg);
+      }
     } finally {
       setClaimingDaily(false);
     }

@@ -112,11 +112,11 @@ service cloud.firestore {
       return incoming().balance >= existing().balance &&
         (
           !('nonAdEarned' in existing())
-            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= 1000)
+            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= 1500)
             : (
                 'nonAdEarned' in incoming() &&
                 incoming().nonAdEarned == existing().nonAdEarned + (incoming().balance - existing().balance) &&
-                incoming().nonAdEarned <= 1000
+                incoming().nonAdEarned <= 1500
               )
         );
     }

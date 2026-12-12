@@ -3,6 +3,7 @@ import { CheckCircle2, Coins, Crosshair, Gamepad2, Play, Trophy, Tv } from 'luci
 import type { CustomMatchItem, GameCategoryItem, GameItem } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
+import { MAX_NON_AD_COINS } from '../services/userService';
 
 interface GamesViewProps {
   games: GameItem[];
@@ -47,7 +48,7 @@ export function GamesView({
 }: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
-  const fastStartFull = nonAdEarned >= 1000;
+  const fastStartFull = nonAdEarned >= MAX_NON_AD_COINS;
   const remainingDailyAds = Math.max(0, adDailyLimit - adViewsToday);
 
   const categoryTabs = ['All', ...categories.map((c) => c.name)];
@@ -79,8 +80,8 @@ export function GamesView({
               <span className="text-slate-600">·</span>
               <span className={fastStartFull ? 'text-amber-300' : 'text-slate-300'}>
                 {fastStartFull
-                  ? 'Ad-Only Phase (1,000/1,000)'
-                  : `Fast-Start ${nonAdEarned.toLocaleString()}/1,000`}
+                  ? `Ad-Only Phase (${MAX_NON_AD_COINS.toLocaleString()}/${MAX_NON_AD_COINS.toLocaleString()})`
+                  : `Fast-Start ${nonAdEarned.toLocaleString()}/${MAX_NON_AD_COINS.toLocaleString()}`}
               </span>
             </div>
             <p className="text-[10px] text-slate-400">
