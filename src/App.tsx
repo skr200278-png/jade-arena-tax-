@@ -68,6 +68,7 @@ import {
   claimTaskReward,
   completeGameAndAward,
   ensureUserProfile,
+  fetchTodayGamePlayCounts,
   getUserNonAdEarned,
   MAX_NON_AD_COINS,
   REFERRER_MIN_ADS,
@@ -162,6 +163,7 @@ export default function App() {
   const [spinCooldownSec, setSpinCooldownSec] = useState(0);
   const [busyBooster, setBusyBooster] = useState<'chest' | 'spin' | null>(null);
   const [claimingDaily, setClaimingDaily] = useState(false);
+  const [playedTodayByGame, setPlayedTodayByGame] = useState<Record<string, number>>({});
 
   const [telegramSession, setTelegramSession] = useState<TelegramVerifiedSession | null>(null);
   const [botUsername, setBotUsername] = useState<string | null>(null);
@@ -371,6 +373,7 @@ export default function App() {
         setWithdrawals([]);
         setReferrals([]);
         setCustomEntries([]);
+        setPlayedTodayByGame({});
 
         if (isTelegramEnvironment() && !autoTgSignInAttemptedRef.current) {
           autoTgSignInAttemptedRef.current = true;
@@ -432,7 +435,7 @@ export default function App() {
           const publishedCount = await publishNewLevelUpGamesIfNeeded(user, false);
           await publishVideoQuestTasksIfNeeded(user, false);
 
-          const syncKey = `jadearena_economy_v4_strict2k:${auth.app.options.projectId || 'default'}`;
+          const syncKey = `jadearena_economy_v5_games:${auth.app.options.projectId || 'default'}`;
           const alreadySynced =
             typeof window !== 'undefined' && window.localStorage.getItem(syncKey) === 'done';
           if (!alreadySynced) {
@@ -445,7 +448,7 @@ export default function App() {
               }
             }
             showRewardToast(
-              `Synced 1,000-Ad Economy (+200 Referral, Max 3 Paid · ${syncRes.updatedGames} games updated)`
+              `Synced Games & 1,000-Ad Economy (3/day limit · ${syncRes.updatedGames} games updated)`
             );
           } else if (publishedCount > 0) {
             showRewardToast(`Published ${publishedCount} new level-up games to Game Center`);
@@ -462,6 +465,10 @@ export default function App() {
   const uid = firebaseUser?.uid;
   useEffect(() => {
     if (!authReady || !uid) return;
+    let active = true;
+    void fetchTodayGamePlayCounts(uid).then((counts) => {
+      if (active) setPlayedTodayByGame(counts);
+    });
     const unsubs = [
       subscribeUserProfile(uid, setProfile),
       subscribeUserTaskClaims(uid, setTaskClaims),
@@ -471,6 +478,7 @@ export default function App() {
       subscribeUserCustomMatchEntries(uid, setCustomEntries),
     ];
     return () => {
+      active = false;
       for (const u of unsubs) u();
     };
   }, [authReady, uid]);
@@ -869,6 +877,7 @@ export default function App() {
     }
     try {
       const { allowed, playedToday } = await checkDailyPlayLimit(profile.uid, game);
+      setPlayedTodayByGame((prev) => ({ ...prev, [game.id]: playedToday }));
       if (!allowed) {
         showRewardToast(
           `Daily limit reached (${playedToday}/${game.dailyPlayLimit}) for ${game.title}`
@@ -925,6 +934,13 @@ export default function App() {
         }
       }
 
+      setPlayedTodayByGame((prev) => ({
+        ...prev,
+        [game.id]: (prev[game.id] || 0) + 1,
+      }));
+      void fetchTodayGamePlayCounts(profile.uid).then((counts) => {
+        setPlayedTodayByGame(counts);
+      });
       setActiveGame(null);
       setActiveSessionId(null);
       const totalAdded = awarded + adBonus;
@@ -1318,11 +1334,22 @@ export default function App() {
                         activeAds.find((ad) => ad.placementType === 'banner')?.sdkOrSlotId
                       }
                       adFree={isAdmin}
+                      signedIn={Boolean(profile)}
+                      nonAdEarned={profile ? getUserNonAdEarned(profile) : 0}
+                      adsWatched={profile?.adsWatchedCount ?? 0}
+                      playedTodayByGame={playedTodayByGame}
+                      adRewardPts={monetagConfig.rewardPerView}
+                      adDailyLimit={monetagConfig.dailyLimit}
+                      adViewsToday={adViewsToday}
+                      adCooldownSec={adCooldownSec}
+                      watchingAd={watchingAd}
                       nextCustomMatch={nextCustomMatch}
                       onOpenCustomMatches={() => {
                         playSound('tap', soundEnabled);
                         setShowCustomMatches(true);
                       }}
+                      onWatchAd={() => void handleWatchRewardedAd()}
+                      onSignIn={() => void handleSignIn()}
                       onPlayGame={(g) => void handlePlayGame(g)}
                     />
                   )}

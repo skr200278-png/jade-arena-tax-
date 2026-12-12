@@ -428,22 +428,32 @@ export async function applyThousandAdEconomyAsAdmin(
     let updatedGames = 0;
     gamesSnap.forEach((d) => {
       const g = d.data() as GameItem;
+      const hasLegacyAdsGram =
+        /adsgram/i.test(g.description || '') || /adsgram/i.test(g.instructions || '');
       const needsRescale =
         g.rewardPoints < 35 ||
         g.rewardPoints > 65 ||
         g.maxRewardLimit < 50 ||
         g.maxRewardLimit > 85 ||
-        g.dailyPlayLimit !== 4;
+        g.dailyPlayLimit !== 3 ||
+        hasLegacyAdsGram;
       if (needsRescale) {
         const seedMatch = INITIAL_SEED_GAMES.find(
           (s) => s.id === g.id || (g.templateType && s.templateType === g.templateType)
         );
-        batch.update(doc(db, 'games', g.id), {
+        const gamePatch: Record<string, unknown> = {
           rewardPoints: seedMatch?.rewardPoints ?? 45,
           maxRewardLimit: seedMatch?.maxRewardLimit ?? 65,
-          dailyPlayLimit: 4,
+          dailyPlayLimit: 3,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (/adsgram/i.test(g.description || '')) {
+          gamePatch.description = (g.description || '').replace(/adsgram/gi, 'Monetag');
+        }
+        if (/adsgram/i.test(g.instructions || '')) {
+          gamePatch.instructions = (g.instructions || '').replace(/adsgram/gi, 'Monetag');
+        }
+        batch.update(doc(db, 'games', g.id), gamePatch);
         updatedGames++;
       }
     });

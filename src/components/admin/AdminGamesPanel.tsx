@@ -80,9 +80,9 @@ export function AdminGamesPanel({
   const [gameUrl, setGameUrl] = useState('');
   const [sandboxHtml, setSandboxHtml] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [rewardPoints, setRewardPoints] = useState('200');
+  const [rewardPoints, setRewardPoints] = useState('45');
   const [minScore, setMinScore] = useState('1');
-  const [maxRewardLimit, setMaxRewardLimit] = useState('350');
+  const [maxRewardLimit, setMaxRewardLimit] = useState('65');
   const [dailyPlayLimit, setDailyPlayLimit] = useState('3');
   const [durationLabel, setDurationLabel] = useState('15s');
   const [featured, setFeatured] = useState(false);
@@ -99,10 +99,10 @@ export function AdminGamesPanel({
     setTemplateType('tap_challenge');
     setGameUrl('');
     setSandboxHtml('');
-    setInstructions('Complete the round to earn reward points.');
-    setRewardPoints('200');
+    setInstructions('Complete the round and watch the Monetag claim ad to collect points.');
+    setRewardPoints('45');
     setMinScore('1');
-    setMaxRewardLimit('350');
+    setMaxRewardLimit('65');
     setDailyPlayLimit('3');
     setDurationLabel('15s');
     setFeatured(false);

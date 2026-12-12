@@ -259,7 +259,7 @@ export function AdminSettingsPanel({
               7–8 Day 1,000-Video / 2,000-Coin Economy Sync
             </h2>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-              Syncs Min Withdraw (2,000 PTS), Referral (+200 PTS, max 3 paid), Daily Check-In (40+10), Monetag Watch Ad (+1 PTS, 60/day), Chest/Spin (+1 PTS &amp; XP, 20/day), Games (45–70 PTS, 4/day), and disables AdsGram without deleting players or Free Fire matches.
+              Syncs Min Withdraw (2,000 PTS), Referral (+200 PTS, max 3 paid), Daily Check-In (40+10), Monetag Watch Ad (+1 PTS, 60/day), Chest/Spin (+1 PTS &amp; XP, 20/day), Games (45–70 PTS, 3/day), and disables legacy ad slots without deleting players or Free Fire matches.
             </p>
           </div>
         </div>

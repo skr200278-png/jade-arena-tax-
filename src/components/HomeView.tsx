@@ -428,12 +428,14 @@ export function HomeView({
                       </h3>
                       {isFullSpan && (
                         <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-400">
-                          {game.description}
+                          {(game.description || '').replace(/adsgram/gi, 'Monetag')}
                         </p>
                       )}
                       <div className="mt-1 flex items-center gap-1 font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
                         <Coins className="h-3 w-3 shrink-0" />
-                        <span>+{game.maxRewardLimit} PTS</span>
+                        <span>
+                          {fastStartFull ? 'Ad +1 PTS' : `+${game.maxRewardLimit} PTS`}
+                        </span>
                       </div>
                     </div>
                     <button

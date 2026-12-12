@@ -22,7 +22,7 @@ import {
   WordPuzzleTemplateGame,
 } from './BuilderGameTemplates';
 import { showMonetagRewardedAd } from '../lib/monetag';
-import { isWithinAdCooldown } from '../lib/adGuard';
+import { getGlobalAdCooldownRemainingSec } from '../lib/adGuard';
 import { GameArtwork } from './GameArtwork';
 import { MiniFarmLifeGame } from './MiniFarmLifeGame';
 import { MiningTycoonGame } from './MiningTycoonGame';
@@ -79,6 +79,7 @@ export function GameModal({
   const [claiming, setClaiming] = useState(false);
   const [adStatusNote, setAdStatusNote] = useState('');
   const [fallbackReady, setFallbackReady] = useState(false);
+  const [claimCooldownSec, setClaimCooldownSec] = useState(0);
 
   useEffect(() => {
     if (game) {
@@ -90,8 +91,20 @@ export function GameModal({
       setClaiming(false);
       setAdStatusNote('');
       setFallbackReady(false);
+      setClaimCooldownSec(0);
     }
   }, [game]);
+
+  useEffect(() => {
+    if (stage !== 'summary' || adFree || fallbackReady) {
+      setClaimCooldownSec(0);
+      return;
+    }
+    const sync = () => setClaimCooldownSec(getGlobalAdCooldownRemainingSec());
+    sync();
+    const timer = window.setInterval(sync, 1000);
+    return () => window.clearInterval(timer);
+  }, [stage, adFree, fallbackReady]);
 
   if (!game) return null;
 
@@ -120,11 +133,15 @@ export function GameModal({
     setStage('playing');
   };
 
-  const shouldOfferClaimAd = !adFree && !fallbackReady && !isWithinAdCooldown();
+  const shouldOfferClaimAd = !adFree && !fallbackReady;
 
   const handleClaim = async () => {
     if (previewMode) {
       onClose();
+      return;
+    }
+    if (shouldOfferClaimAd && claimCooldownSec > 0) {
+      setAdStatusNote(`Monetag ad ready in ${claimCooldownSec}s to protect your account.`);
       return;
     }
     setClaiming(true);
@@ -388,11 +405,13 @@ export function GameModal({
                     <span>Min Score: {game.minScore}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono font-semibold text-amber-400 tabular-nums">
-                      Up to +{game.maxRewardLimit} PTS
+                      {nonAdCapReached
+                        ? `Claim Ad: +${adBonusPts} PTS · +1 Video`
+                        : `Up to +${game.maxRewardLimit} PTS · +1 Video`}
                     </span>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-slate-200">
-                    {game.instructions || game.description}
+                    {(game.instructions || game.description || '').replace(/adsgram/gi, 'Monetag')}
                   </p>
                 </div>
               </div>
@@ -458,7 +477,11 @@ export function GameModal({
               <div className="flex flex-col gap-2.5">
                 <button
                   type="button"
-                  disabled={claiming || watchingBonusAd}
+                  disabled={
+                    claiming ||
+                    watchingBonusAd ||
+                    (!previewMode && shouldOfferClaimAd && claimCooldownSec > 0)
+                  }
                   onClick={handleClaim}
                   className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-5 py-3 font-display text-base font-bold text-slate-950 shadow-lg transition-transform active:scale-[0.98] disabled:opacity-50"
                 >
@@ -468,13 +491,15 @@ export function GameModal({
                       ? adFree
                         ? 'Crediting...'
                         : 'Loading Ad & Crediting...'
-                      : nonAdCapReached
-                        ? shouldOfferClaimAd
-                          ? `Watch Ad (+${adBonusPts} PTS & +1 Video)`
-                          : 'Save Round (+0 PTS)'
-                        : shouldOfferClaimAd
-                          ? `Watch Ad (+${adBonusPts} PTS) & Claim +${earnedPoints}`
-                          : `Claim +${earnedPoints} PTS`}
+                      : shouldOfferClaimAd && claimCooldownSec > 0
+                        ? `Claim Ad Ready in ${claimCooldownSec}s`
+                        : nonAdCapReached
+                          ? shouldOfferClaimAd
+                            ? `Watch Ad (+${adBonusPts} PTS & +1 Video)`
+                            : 'Save Round (+0 PTS)'
+                          : shouldOfferClaimAd
+                            ? `Watch Ad (+${adBonusPts} PTS) & Claim +${earnedPoints}`
+                            : `Claim +${earnedPoints} PTS`}
                 </button>
                 {!previewMode && !adFree && onWatchBonusAd && adViewsRemaining > 0 && (
                   <button

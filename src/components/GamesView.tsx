@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Coins, Crosshair, Gamepad2, Play, Trophy } from 'lucide-react';
+import { CheckCircle2, Coins, Crosshair, Gamepad2, Play, Trophy, Tv } from 'lucide-react';
 import type { CustomMatchItem, GameCategoryItem, GameItem } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
@@ -9,8 +9,19 @@ interface GamesViewProps {
   categories: GameCategoryItem[];
   bannerKey?: string;
   adFree?: boolean;
+  signedIn?: boolean;
+  nonAdEarned?: number;
+  adsWatched?: number;
+  playedTodayByGame?: Record<string, number>;
+  adRewardPts?: number;
+  adDailyLimit?: number;
+  adViewsToday?: number;
+  adCooldownSec?: number;
+  watchingAd?: boolean;
   nextCustomMatch?: CustomMatchItem;
   onOpenCustomMatches: () => void;
+  onWatchAd?: () => void;
+  onSignIn?: () => void;
   onPlayGame: (game: GameItem) => void;
 }
 
@@ -19,11 +30,25 @@ export function GamesView({
   categories,
   bannerKey,
   adFree = false,
+  signedIn = false,
+  nonAdEarned = 0,
+  adsWatched = 0,
+  playedTodayByGame = {},
+  adRewardPts = 1,
+  adDailyLimit = 60,
+  adViewsToday = 0,
+  adCooldownSec = 0,
+  watchingAd = false,
   nextCustomMatch,
   onOpenCustomMatches,
+  onWatchAd,
+  onSignIn,
   onPlayGame,
 }: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+
+  const fastStartFull = nonAdEarned >= 1000;
+  const remainingDailyAds = Math.max(0, adDailyLimit - adViewsToday);
 
   const categoryTabs = ['All', ...categories.map((c) => c.name)];
   const filtered =
@@ -38,8 +63,50 @@ export function GamesView({
           Game Center
         </h1>
         <p className="text-xs text-slate-400">
-          Dynamic games managed live from the Admin Registry
+          Play up to 3 rounds per game daily · +1 Video on every claim
         </p>
+      </div>
+
+      {/* Economy & Monetag Status Strip */}
+      <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-r from-[#0D1E34] via-[#0D172B] to-[#0A1324] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <span className="flex items-center gap-1 text-emerald-300">
+                <Tv className="h-3.5 w-3.5" />
+                Videos {adsWatched.toLocaleString()}/1,000
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className={fastStartFull ? 'text-amber-300' : 'text-slate-300'}>
+                {fastStartFull
+                  ? 'Ad-Only Phase (1,000/1,000)'
+                  : `Fast-Start ${nonAdEarned.toLocaleString()}/1,000`}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              {fastStartFull
+                ? 'Fast-Start cap reached — every Monetag Claim & In-Game Video pays +1 PTS & +1 Video.'
+                : 'Earn Fast-Start bonus PTS + Monetag Claim Ad (+1 PTS & +1 Video) on each round.'}
+            </p>
+          </div>
+          {!adFree && onWatchAd && (
+            <button
+              type="button"
+              disabled={watchingAd || adCooldownSec > 0 || remainingDailyAds <= 0}
+              onClick={() => (signedIn ? onWatchAd() : onSignIn?.())}
+              className="flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-emerald-500 px-3 text-[11px] font-bold text-slate-950 active:scale-95 disabled:opacity-50"
+            >
+              <Tv className="h-3.5 w-3.5" />
+              {watchingAd
+                ? 'Loading...'
+                : adCooldownSec > 0
+                  ? `Wait ${adCooldownSec}s`
+                  : remainingDailyAds <= 0
+                    ? 'Limit Full'
+                    : `Watch Ad (+${adRewardPts})`}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Category Filter Strip */}
@@ -108,6 +175,11 @@ export function GamesView({
         <div className="grid grid-cols-2 gap-3">
           {filtered.map((game, index) => {
             const isFullSpan = filtered.length % 2 === 1 && index === 0;
+            const playedToday = playedTodayByGame[game.id] ?? 0;
+            const dailyLimit = Math.max(1, game.dailyPlayLimit || 3);
+            const limitReached = signedIn && playedToday >= dailyLimit;
+            const cleanDescription = (game.description || '').replace(/adsgram/gi, 'Monetag');
+
             return (
               <article
                 key={game.id}
@@ -134,29 +206,49 @@ export function GamesView({
                       {game.title}
                     </h2>
                     <p className="mt-1 line-clamp-2 text-xs leading-snug text-slate-400">
-                      {game.description}
+                      {cleanDescription}
                     </p>
                   </div>
                 </div>
 
                 <div className="px-3 pb-3 pt-1">
-                  <div className="mb-2 flex items-center justify-between font-mono text-xs font-bold text-amber-400 tabular-nums">
-                    <span className="flex items-center gap-1">
+                  <div className="mb-2 flex items-center justify-between gap-1 font-mono text-xs font-bold tabular-nums">
+                    <span className="flex items-center gap-1 truncate text-amber-400">
                       <Coins className="h-3.5 w-3.5 shrink-0" />
-                      +{game.maxRewardLimit} PTS
+                      {fastStartFull
+                        ? `Ad +${adRewardPts} PTS`
+                        : `+${game.maxRewardLimit} PTS`}
                     </span>
-                    <span className="font-sans text-[11px] font-medium text-slate-400">
-                      {game.dailyPlayLimit}/day
+                    <span
+                      className={`shrink-0 font-sans text-[11px] font-semibold ${
+                        limitReached ? 'text-rose-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {signedIn ? `${playedToday}/${dailyLimit} today` : `${dailyLimit}/day`}
                     </span>
                   </div>
 
                   <button
                     type="button"
+                    disabled={limitReached}
                     onClick={() => onPlayGame(game)}
-                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-2 font-display text-xs font-bold text-slate-950 shadow-md shadow-emerald-950/40 transition-transform active:scale-95"
+                    className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 font-display text-xs font-bold transition-transform active:scale-95 ${
+                      limitReached
+                        ? 'border border-white/10 bg-white/[0.04] text-slate-400'
+                        : 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-slate-950 shadow-md shadow-emerald-950/40'
+                    }`}
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    Play Now
+                    {limitReached ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Limit ({playedToday}/{dailyLimit})
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Play Now
+                      </>
+                    )}
                   </button>
                 </div>
               </article>

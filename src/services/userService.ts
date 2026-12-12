@@ -410,6 +410,34 @@ export function subscribeActiveAds(
   );
 }
 
+export async function fetchTodayGamePlayCounts(
+  uid: string
+): Promise<Record<string, number>> {
+  try {
+    const q = query(
+      collection(db, 'game_scores'),
+      where('userId', '==', uid),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const todayPrefix = todayDateString();
+    const counts: Record<string, number> = {};
+    for (const d of snap.docs) {
+      const data = d.data() as {
+        gameId?: string;
+        createdAt?: { toDate?: () => Date };
+      };
+      if (!data.gameId || !data.createdAt?.toDate) continue;
+      if (data.createdAt.toDate().toISOString().slice(0, 10) === todayPrefix) {
+        counts[data.gameId] = (counts[data.gameId] || 0) + 1;
+      }
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+}
+
 export async function checkDailyPlayLimit(
   uid: string,
   game: GameItem

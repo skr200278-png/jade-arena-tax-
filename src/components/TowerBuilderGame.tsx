@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Coins,
@@ -89,6 +89,8 @@ export function TowerBuilderGame({
   const [buildCount, setBuildCount] = useState(0);
   const [statusNote, setStatusNote] = useState('Build skyscraper floors, collect rent, and level up your tower!');
   const [watchingAd, setWatchingAd] = useState<string | null>(null);
+  const towerRef = useRef(tower);
+  towerRef.current = tower;
 
   useEffect(() => {
     try {
@@ -101,17 +103,16 @@ export function TowerBuilderGame({
   // Passive rent ticker
   useEffect(() => {
     const t = window.setInterval(() => {
-      setTower((prev) => {
-        let totalRent = 0;
-        for (const num of prev.floorsBuilt) {
-          const f = FLOORS.find((x) => x.floorNum === num);
-          if (f) totalRent += f.rentIncome * prev.multiplier;
-        }
-        if (totalRent <= 0) return prev;
-        const tickGain = Math.round(totalRent * 0.25);
-        setTotalRentCollected((c) => c + tickGain);
-        return { ...prev, cash: prev.cash + tickGain };
-      });
+      const prev = towerRef.current;
+      let totalRent = 0;
+      for (const num of prev.floorsBuilt) {
+        const f = FLOORS.find((x) => x.floorNum === num);
+        if (f) totalRent += f.rentIncome * prev.multiplier;
+      }
+      if (totalRent <= 0) return;
+      const tickGain = Math.round(totalRent * 0.25);
+      setTower((curr) => ({ ...curr, cash: curr.cash + tickGain }));
+      setTotalRentCollected((c) => c + tickGain);
     }, 2000);
     return () => window.clearInterval(t);
   }, []);

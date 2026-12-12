@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Coins,
   Hammer,
@@ -97,6 +97,8 @@ export function MiningTycoonGame({
   const [swings, setSwings] = useState(0);
   const [statusNote, setStatusNote] = useState('Tap shafts to mine or upgrade veins for passive income!');
   const [watchingAd, setWatchingAd] = useState<string | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
     try {
@@ -109,19 +111,18 @@ export function MiningTycoonGame({
   // Passive income ticker when manager level >= 2 or autoMining active
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setState((prev) => {
-        if (!prev.autoMining && prev.managerLevel < 2) return prev;
-        let passiveGain = 0;
-        for (const s of prev.shafts) {
-          if (s.level > 0) {
-            passiveGain += s.level * s.baseIncome * 0.35 * prev.managerLevel;
-          }
+      const prev = stateRef.current;
+      if (!prev.autoMining && prev.managerLevel < 2) return;
+      let passiveGain = 0;
+      for (const s of prev.shafts) {
+        if (s.level > 0) {
+          passiveGain += s.level * s.baseIncome * 0.35 * prev.managerLevel;
         }
-        if (passiveGain <= 0) return prev;
-        const rounded = Math.round(passiveGain);
-        setTotalMinedCash((c) => c + rounded);
-        return { ...prev, cash: prev.cash + rounded };
-      });
+      }
+      if (passiveGain <= 0) return;
+      const rounded = Math.round(passiveGain);
+      setState((curr) => ({ ...curr, cash: curr.cash + rounded }));
+      setTotalMinedCash((c) => c + rounded);
     }, 1500);
     return () => window.clearInterval(timer);
   }, []);
