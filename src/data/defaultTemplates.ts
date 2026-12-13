@@ -22,6 +22,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   withdrawalFeePct: 5,
   adminTelegramIds: [],
   taskCategories: ['Daily', 'Weekly', 'Social', 'Quiz', 'Special', 'Sponsored'],
+  disabledWithdrawalMethods: [],
 };
 
 export const ARTWORK_PRESETS = [

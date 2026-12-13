@@ -66,6 +66,9 @@ export function AdminSettingsPanel({
   const [minWithdrawal, setMinWithdrawal] = useState(String(settings.minWithdrawalPts));
   const [withdrawalFeePct, setWithdrawalFeePct] = useState(String(settings.withdrawalFeePct));
   const [tgIdsStr, setTgIdsStr] = useState(settings.adminTelegramIds.join(', '));
+  const [disabledMethods, setDisabledMethods] = useState<string[]>(
+    settings.disabledWithdrawalMethods ?? []
+  );
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function AdminSettingsPanel({
     setMinWithdrawal(String(settings.minWithdrawalPts));
     setWithdrawalFeePct(String(settings.withdrawalFeePct));
     setTgIdsStr(settings.adminTelegramIds.join(', '));
+    setDisabledMethods(settings.disabledWithdrawalMethods ?? []);
   }, [settings]);
 
   const [newCatName, setNewCatName] = useState('');
@@ -222,6 +226,7 @@ export function AdminSettingsPanel({
           minWithdrawalPts: Math.max(1, Number(minWithdrawal) || 2000),
           withdrawalFeePct: Math.max(0, Math.min(50, Number(withdrawalFeePct) || 5)),
           adminTelegramIds,
+          disabledWithdrawalMethods: disabledMethods,
         },
         adminUser
       );
@@ -358,6 +363,36 @@ export function AdminSettingsPanel({
               onChange={(e) => setWithdrawalFeePct(e.target.value)}
               className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
             />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+            Payment Methods Control (Click to Enable / Disable)
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {['TON', 'USDT', 'TG Stars', 'bKash', 'Nagad'].map((m) => {
+              const isDisabled = disabledMethods.includes(m);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() =>
+                    setDisabledMethods((prev) =>
+                      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
+                    )
+                  }
+                  className={`flex min-h-[36px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    !isDisabled
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/10 bg-white/[0.03] text-slate-500 line-through'
+                  }`}
+                >
+                  <span>{m}</span>
+                  <span className="text-[10px]">({!isDisabled ? 'Active' : 'Disabled'})</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

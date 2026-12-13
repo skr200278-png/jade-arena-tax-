@@ -228,6 +228,7 @@ export interface SystemSettings {
   withdrawalFeePct: number;
   adminTelegramIds: string[];
   taskCategories: TaskCategory[];
+  disabledWithdrawalMethods?: string[];
   updatedAt?: unknown;
   updatedBy?: string;
 }

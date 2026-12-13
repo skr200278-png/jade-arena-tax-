@@ -326,23 +326,33 @@ export function WalletView({
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
           <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#081020] p-1 sm:grid-cols-5">
-            {METHODS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setMethod(m.id);
-                  setErrorMsg('');
-                }}
-                className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors ${
-                  method === m.id
-                    ? 'bg-emerald-500 text-slate-950'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
+            {METHODS.map((m) => {
+              const disabledMethods = settings.disabledWithdrawalMethods ?? [];
+              const isDisabled = disabledMethods.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={() => {
+                    if (!isDisabled) {
+                      setMethod(m.id);
+                      setErrorMsg('');
+                    }
+                  }}
+                  className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors ${
+                    isDisabled
+                      ? 'cursor-not-allowed opacity-40 bg-white/[0.02] text-slate-600 line-through'
+                      : method === m.id
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                  title={isDisabled ? 'Temporarily disabled by Admin' : undefined}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-5 gap-2">

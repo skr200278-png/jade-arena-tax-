@@ -238,7 +238,7 @@ export function HomeView({
                 Cashout Videos
               </span>
               <span className="font-mono font-bold text-white tabular-nums">
-                {adsWatched.toLocaleString()}/1,000
+                {adsWatched.toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">
@@ -255,7 +255,7 @@ export function HomeView({
                 {fastStartFull ? 'Ad-Only Phase' : 'Fast-Start Cap'}
               </span>
               <span className="font-mono font-bold text-white tabular-nums">
-                {nonAdEarned.toLocaleString()}/1,000
+                {nonAdEarned.toLocaleString()}/{MAX_NON_AD_COINS.toLocaleString()}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">

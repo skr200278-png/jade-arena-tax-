@@ -22,6 +22,10 @@ import type {
   TaskClaimItem,
   UserProfile,
 } from '../../types';
+import {
+  MAX_NON_AD_COINS,
+  REQUIRED_ADS_FOR_WITHDRAWAL,
+} from '../../services/userService';
 
 interface AdminUsersPanelProps {
   users: UserProfile[];
@@ -164,8 +168,8 @@ export function AdminUsersPanel({
                     {u.referralsCount} refs
                   </p>
                   <p className="mt-0.5 font-mono text-[10px] text-cyan-300 tabular-nums">
-                    Videos: {(u.adsWatchedCount ?? 0).toLocaleString()}/1,000 · Fast-Start:{' '}
-                    {(u.nonAdEarned ?? 0).toLocaleString()}/1,000
+                    Videos: {(u.adsWatchedCount ?? 0).toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()} · Fast-Start:{' '}
+                    {(u.nonAdEarned ?? 0).toLocaleString()}/{MAX_NON_AD_COINS.toLocaleString()}
                   </p>
                 </div>
               </div>

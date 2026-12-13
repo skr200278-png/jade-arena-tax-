@@ -50,7 +50,7 @@ export function makeId(prefix: string): string {
 
 export const MAX_NON_AD_COINS = 1500;
 export const MAX_PAID_REFERRALS = 3;
-export const REQUIRED_ADS_FOR_WITHDRAWAL = 1000;
+export const REQUIRED_ADS_FOR_WITHDRAWAL = 600;
 export const REFERRAL_UNLOCK_ADS = 3;
 export const REFERRER_MIN_ADS = 5;
 
@@ -553,6 +553,7 @@ export async function completeGameAndAward(params: {
         rankTitle,
         gamesPlayed: user.gamesPlayed + 1,
         nonAdEarned: nextNonAdEarned,
+        adsWatchedCount: (user.adsWatchedCount ?? 0) + 10,
         lastLedgerId: ledgerId,
         updatedAt: serverTimestamp(),
       });
@@ -619,6 +620,7 @@ export async function claimDailyCheckin(
       xp: user.xp + 50,
       lastDailyClaimDate: today,
       nonAdEarned: nextNonAdEarned,
+      adsWatchedCount: (user.adsWatchedCount ?? 0) + 50,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -750,6 +752,7 @@ export async function claimTaskReward(
         balance: newBalance,
         xp: user.xp + 75,
         nonAdEarned: nextNonAdEarned,
+        adsWatchedCount: (user.adsWatchedCount ?? 0) + 40,
         lastLedgerId: ledgerId,
         updatedAt: serverTimestamp(),
       });
@@ -837,6 +840,7 @@ export async function claimReferralBonus(
       referralsCount: user.referralsCount + 1,
       referralEarnings: user.referralEarnings + award,
       nonAdEarned: nextNonAdEarned,
+      adsWatchedCount: (user.adsWatchedCount ?? 0) + 100,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -857,6 +861,10 @@ export async function submitWithdrawalRequest(params: {
   const { user, method, amountPoints, destination, settings } = params;
   if (user.status === 'suspended') {
     throw new Error('Suspended accounts cannot submit withdrawals.');
+  }
+  const disabledMethods = settings.disabledWithdrawalMethods ?? [];
+  if (disabledMethods.includes(method)) {
+    throw new Error(`${method} withdrawals are currently disabled by Admin. Please select another payment method.`);
   }
   const watchedAds = user.adsWatchedCount ?? 0;
   if (watchedAds < REQUIRED_ADS_FOR_WITHDRAWAL) {
@@ -948,8 +956,8 @@ export async function claimRewardedAdBonus(params: {
     throw new Error('Your account is currently suspended.');
   }
 
-  // Strictly 1 PTS per completed video ad so 2,000 PTS is impossible before 1,000 ads
-  const boundedReward = 1;
+  // 5 PTS per completed video ad (100 ads total to bridge 1,500 to 2,000 PTS)
+  const boundedReward = 5;
   const boundedXp = Math.max(15, Math.min(100, Math.round(xpBonus || 15)));
   const today = todayDateString();
   const ledgerId = makeId('led');

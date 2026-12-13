@@ -3,7 +3,7 @@ import { CheckCircle2, Coins, Crosshair, Gamepad2, Play, Trophy, Tv } from 'luci
 import type { CustomMatchItem, GameCategoryItem, GameItem } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
-import { MAX_NON_AD_COINS } from '../services/userService';
+import { MAX_NON_AD_COINS, REQUIRED_ADS_FOR_WITHDRAWAL } from '../services/userService';
 
 interface GamesViewProps {
   games: GameItem[];
@@ -75,7 +75,7 @@ export function GamesView({
             <div className="flex items-center gap-2 text-[11px] font-semibold">
               <span className="flex items-center gap-1 text-emerald-300">
                 <Tv className="h-3.5 w-3.5" />
-                Videos {adsWatched.toLocaleString()}/1,000
+                Videos {adsWatched.toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
               </span>
               <span className="text-slate-600">·</span>
               <span className={fastStartFull ? 'text-amber-300' : 'text-slate-300'}>
