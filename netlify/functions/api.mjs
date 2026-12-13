@@ -101,6 +101,38 @@ function isLocalHostname(hostname) {
   );
 }
 
+function isPrivatePreviewHost(host) {
+  const lower = String(host || '').toLowerCase().split(':')[0];
+  return lower.startsWith('ais-dev-');
+}
+
+function validatePublicAppOrigin(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Public HTTPS URL cannot be empty.' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Invalid Public App URL format.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Public App URL must start with https://.' };
+  }
+  if (isLocalHostname(parsed.hostname) || isBlockedHostname(parsed.hostname)) {
+    return { ok: false, error: 'Local or private network URLs cannot be used for Telegram Bot.' };
+  }
+  if (isPrivatePreviewHost(parsed.hostname)) {
+    return {
+      ok: false,
+      error:
+        'Cannot bind Telegram Bot to private AI Studio Dev URL (ais-dev-*). Use your public Netlify URL or a Public Shared App URL.',
+    };
+  }
+  return { ok: true, origin: parsed.origin };
+}
+
 function resolveHttpsBaseUrl(event) {
   const candidates = [
     process.env.APP_URL,
@@ -110,19 +142,20 @@ function resolveHttpsBaseUrl(event) {
   for (const c of candidates) {
     const trimmed = String(c || '').trim().replace(/\/+$/, '');
     if (trimmed.startsWith('https://')) {
-      try {
-        const parsed = new URL(trimmed);
-        if (!isLocalHostname(parsed.hostname)) {
-          return parsed.origin;
-        }
-      } catch {
-        // Ignore malformed env URL
+      const check = validatePublicAppOrigin(trimmed);
+      if (check.ok) {
+        return check.origin;
       }
     }
   }
   const host = getHeader(event.headers, 'x-forwarded-host') || getHeader(event.headers, 'host');
   const proto = getHeader(event.headers, 'x-forwarded-proto') || 'https';
-  if (host && proto === 'https' && !isLocalHostname(host)) {
+  if (
+    host &&
+    proto === 'https' &&
+    !isLocalHostname(host) &&
+    !isPrivatePreviewHost(host)
+  ) {
     return `https://${host}`;
   }
   return '';
@@ -603,7 +636,21 @@ export async function handler(event) {
       });
     }
 
-    const baseHttpsUrl = resolveHttpsBaseUrl(event);
+    const body = parseBody(event) || {};
+    const explicitRaw =
+      typeof body.publicAppUrl === 'string' ? body.publicAppUrl.trim() : '';
+
+    let baseHttpsUrl = '';
+    if (explicitRaw) {
+      const check = validatePublicAppOrigin(explicitRaw);
+      if (!check.ok) {
+        return jsonResponse(400, { ok: false, error: check.error });
+      }
+      baseHttpsUrl = check.origin;
+    } else {
+      baseHttpsUrl = resolveHttpsBaseUrl(event);
+    }
+
     const { secret: effectiveSecret } = getEffectiveWebhookSecret(botToken);
     const errors = [];
     let commandsOk = false;
@@ -672,7 +719,9 @@ export async function handler(event) {
           cachedBotUsername = { username: botUsername, fetchedAt: Date.now() };
         }
       } else {
-        errors.push('HTTPS site URL not detected for Menu Button & Webhook.');
+        errors.push(
+          'Enter your public HTTPS URL (e.g. https://your-site.netlify.app) so Telegram does not point to private ais-dev preview.'
+        );
       }
 
       const overallOk = commandsOk && menuButtonOk && webhookOk;
@@ -684,6 +733,8 @@ export async function handler(event) {
         webhookOk,
         botUsername,
         baseUrl: baseHttpsUrl || null,
+        menuButtonUrl: baseHttpsUrl || null,
+        webhookUrl: baseHttpsUrl ? `${baseHttpsUrl}/api/telegram/webhook` : null,
         error: errors.length > 0 ? errors.join(' · ') : undefined,
       });
     } catch (err) {

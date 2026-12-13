@@ -29,6 +29,11 @@ function getEffectiveWebhookSecret(botToken) {
     .slice(0, 48);
 }
 
+function isPrivatePreviewHost(host) {
+  const lower = String(host || '').toLowerCase().split(':')[0];
+  return lower.startsWith('ais-dev-');
+}
+
 function resolveBaseHttpsUrl(headers) {
   const candidates = [
     process.env.APP_URL,
@@ -38,11 +43,18 @@ function resolveBaseHttpsUrl(headers) {
   for (const c of candidates) {
     const trimmed = String(c || '').trim().replace(/\/+$/, '');
     if (trimmed.startsWith('https://')) {
-      return trimmed;
+      try {
+        const parsed = new URL(trimmed);
+        if (!isPrivatePreviewHost(parsed.hostname)) {
+          return parsed.origin;
+        }
+      } catch {
+        // Ignore malformed env URL
+      }
     }
   }
   const host = getHeader(headers, 'x-forwarded-host') || getHeader(headers, 'host');
-  return host ? `https://${host}` : '';
+  return host && !isPrivatePreviewHost(host) ? `https://${host}` : '';
 }
 
 function buildTabUrl(baseHttpsUrl, tab, startArg) {

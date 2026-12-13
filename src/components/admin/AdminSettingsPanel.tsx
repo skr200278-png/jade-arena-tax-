@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Bot,
   Check,
   Database,
+  Globe,
   Megaphone,
   Plus,
   RefreshCw,
@@ -127,6 +129,20 @@ export function AdminSettingsPanel({
   const [checkingConn, setCheckingConn] = useState(false);
   const [syncingCmds, setSyncingCmds] = useState(false);
   const [applyingPreset, setApplyingPreset] = useState(false);
+  const [publicBotUrl, setPublicBotUrl] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const saved = window.localStorage.getItem('jadearena_public_bot_url') || '';
+    if (saved) return saved;
+    const host = window.location.hostname.toLowerCase();
+    if (
+      window.location.protocol === 'https:' &&
+      host !== 'localhost' &&
+      !host.startsWith('ais-dev-')
+    ) {
+      return window.location.origin;
+    }
+    return '';
+  });
   const [diagResult, setDiagResult] = useState<{
     firebaseOk: boolean;
     firebaseProjectId: string;
@@ -134,10 +150,22 @@ export function AdminSettingsPanel({
     webhookSecretConfigured: boolean;
     botUsername: string | null;
     webhookUrlSet: boolean;
+    webhookUrl: string;
     menuButtonConfigured: boolean;
+    menuButtonUrl: string;
     commandsCount: number;
     error?: string;
   } | null>(null);
+
+  const isCurrentOriginPrivateDev =
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().startsWith('ais-dev-');
+
+  const isBotPointingToPrivateDev = Boolean(
+    diagResult &&
+      (diagResult.menuButtonUrl.toLowerCase().includes('ais-dev-') ||
+        diagResult.webhookUrl.toLowerCase().includes('ais-dev-'))
+  );
 
   const handleCheckIntegrations = async () => {
     setCheckingConn(true);
@@ -148,8 +176,8 @@ export function AdminSettingsPanel({
         botTokenConfigured?: boolean;
         webhookSecretConfigured?: boolean;
         botUsername?: string | null;
-        webhook?: { urlSet?: boolean; lastError?: string | null } | null;
-        menuButton?: { configured?: boolean } | null;
+        webhook?: { urlSet?: boolean; url?: string; lastError?: string | null } | null;
+        menuButton?: { configured?: boolean; url?: string } | null;
         commandsCount?: number;
         error?: string;
       } = {};
@@ -164,6 +192,15 @@ export function AdminSettingsPanel({
       } catch {
         // Static host without serverless/Express backend
       }
+      const resolvedMenuUrl = String(tgData.menuButton?.url || '');
+      const resolvedHookUrl = String(tgData.webhook?.url || '');
+      if (
+        !publicBotUrl &&
+        resolvedMenuUrl.startsWith('https://') &&
+        !resolvedMenuUrl.toLowerCase().includes('ais-dev-')
+      ) {
+        setPublicBotUrl(resolvedMenuUrl);
+      }
       setDiagResult({
         firebaseOk: fb.ok,
         firebaseProjectId: fb.projectId,
@@ -171,7 +208,9 @@ export function AdminSettingsPanel({
         webhookSecretConfigured: Boolean(tgData.webhookSecretConfigured),
         botUsername: tgData.botUsername || null,
         webhookUrlSet: Boolean(tgData.webhook?.urlSet),
+        webhookUrl: resolvedHookUrl,
         menuButtonConfigured: Boolean(tgData.menuButton?.configured),
+        menuButtonUrl: resolvedMenuUrl,
         commandsCount: Number(tgData.commandsCount || 0),
         error: fb.error || tgData.error || tgData.webhook?.lastError || undefined,
       });
@@ -183,12 +222,20 @@ export function AdminSettingsPanel({
   };
 
   const handleSyncBotCommands = async () => {
+    const trimmedUrl = publicBotUrl.trim();
+    if (trimmedUrl && typeof window !== 'undefined') {
+      window.localStorage.setItem('jadearena_public_bot_url', trimmedUrl);
+    }
     setSyncingCmds(true);
     try {
       const idToken = await adminUser.getIdToken();
       const res = await fetch('/api/admin/telegram/sync-commands', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(trimmedUrl ? { publicAppUrl: trimmedUrl } : {}),
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
@@ -216,7 +263,7 @@ export function AdminSettingsPanel({
         onToast(
           data.error
             ? `Commands saved · ${data.error}`
-            : 'Bot commands synced (HTTPS domain needed for Webhook)'
+            : 'Bot commands synced (Public HTTPS domain needed for Menu & Webhook)'
         );
       }
       await handleCheckIntegrations();
@@ -807,6 +854,28 @@ export function AdminSettingsPanel({
           </button>
         </div>
 
+        {(isCurrentOriginPrivateDev || isBotPointingToPrivateDev) && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div>
+              {isBotPointingToPrivateDev ? (
+                <p>
+                  <strong className="text-amber-300">Bot Menu/Webhook points to private ais-dev preview!</strong>{' '}
+                  Telegram WebView blocks AI Studio Dev login with{' '}
+                  <span className="font-mono">Authentication Error: Bad Request</span>. Enter your public
+                  Netlify URL (or Public Shared App URL with public access enabled) below and click Activate Bot.
+                </p>
+              ) : (
+                <p>
+                  You are currently viewing from private <span className="font-mono">ais-dev</span> preview.
+                  Enter your public Netlify URL below before activating the Telegram Bot so players do not see{' '}
+                  <span className="font-mono">Authentication Error</span>.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {diagResult && (
           <div className="grid grid-cols-1 gap-2 rounded-xl border border-white/[0.06] bg-[#081020] p-3 text-xs sm:grid-cols-2">
             <div className="flex items-center justify-between">
@@ -856,11 +925,53 @@ export function AdminSettingsPanel({
                 {diagResult.webhookUrlSet ? '(Hook Active)' : '(Hook Off)'}
               </span>
             </div>
+            {(diagResult.menuButtonUrl || diagResult.webhookUrl) && (
+              <div className="space-y-1 border-t border-white/[0.06] pt-2 text-[11px] sm:col-span-2">
+                <p className="truncate text-slate-400">
+                  Menu URL:{' '}
+                  <span
+                    className={`font-mono ${
+                      diagResult.menuButtonUrl.includes('ais-dev-')
+                        ? 'text-rose-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {diagResult.menuButtonUrl || 'Not set'}
+                  </span>
+                </p>
+                <p className="truncate text-slate-400">
+                  Webhook URL:{' '}
+                  <span
+                    className={`font-mono ${
+                      diagResult.webhookUrl.includes('ais-dev-')
+                        ? 'text-rose-300'
+                        : 'text-slate-300'
+                    }`}
+                  >
+                    {diagResult.webhookUrl || 'Not set'}
+                  </span>
+                </p>
+              </div>
+            )}
             {diagResult.error && (
               <p className="text-[11px] text-rose-300 sm:col-span-2">{diagResult.error}</p>
             )}
           </div>
         )}
+
+        <label className="block space-y-1">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+            <Globe className="h-3.5 w-3.5 text-emerald-400" />
+            Public Mini App HTTPS URL (Netlify or Public Deploy)
+          </span>
+          <input
+            type="url"
+            value={publicBotUrl}
+            onChange={(e) => setPublicBotUrl(e.target.value)}
+            placeholder="https://your-site.netlify.app"
+            className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 font-mono text-xs text-white placeholder:text-slate-500"
+          />
+        </label>
 
         <button
           type="button"
