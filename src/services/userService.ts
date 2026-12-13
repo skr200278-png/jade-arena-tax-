@@ -48,23 +48,69 @@ export function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
-export const MAX_NON_AD_COINS = 1500;
+export const MAX_NON_AD_COINS = 1350;
 export const MAX_PAID_REFERRALS = 3;
 export const REQUIRED_ADS_FOR_WITHDRAWAL = 600;
+export const AD_REWARD_POINTS = 5;
+export const GAME_POST_CAP_REWARD_POINTS = 5;
 export const REFERRAL_UNLOCK_ADS = 3;
 export const REFERRER_MIN_ADS = 5;
 
-export function getUserNonAdEarned(user: UserProfile): number {
+export function getFastStartCap(settings?: Partial<SystemSettings>): number {
+  const val = settings?.fastStartCapPts;
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.min(1800, Math.round(val)))
+    : MAX_NON_AD_COINS;
+}
+
+export function getMaxPaidReferrals(settings?: Partial<SystemSettings>): number {
+  const val = settings?.maxPaidReferrals;
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.min(20, Math.round(val)))
+    : MAX_PAID_REFERRALS;
+}
+
+export function getRequiredAds(settings?: Partial<SystemSettings>): number {
+  const val = settings?.requiredAdsForWithdrawal;
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.min(2000, Math.round(val)))
+    : REQUIRED_ADS_FOR_WITHDRAWAL;
+}
+
+export function getAdRewardPts(settings?: Partial<SystemSettings>, slotReward?: number): number {
+  const val = settings?.adRewardPoints ?? slotReward;
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(5, Math.min(20, Math.round(val)))
+    : AD_REWARD_POINTS;
+}
+
+export function getGamePostCapPts(settings?: Partial<SystemSettings>): number {
+  const val = settings?.gamePostCapRewardPts;
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(5, Math.min(20, Math.round(val)))
+    : GAME_POST_CAP_REWARD_POINTS;
+}
+
+export function getUserNonAdEarned(
+  user: UserProfile,
+  settings?: Partial<SystemSettings>
+): number {
   if (typeof user.nonAdEarned === 'number' && Number.isFinite(user.nonAdEarned)) {
     return Math.max(0, Math.round(user.nonAdEarned));
   }
+  const cap = getFastStartCap(settings);
   const ads = typeof user.adsWatchedCount === 'number' ? user.adsWatchedCount : 0;
-  return Math.min(MAX_NON_AD_COINS, Math.max(0, Math.round(user.balance - ads)));
+  return Math.min(cap, Math.max(0, Math.round(user.balance - ads)));
 }
 
-export function clampNonAdAward(user: UserProfile, rawAmount: number): number {
-  const earned = getUserNonAdEarned(user);
-  const remaining = Math.max(0, MAX_NON_AD_COINS - earned);
+export function clampNonAdAward(
+  user: UserProfile,
+  rawAmount: number,
+  settings?: Partial<SystemSettings>
+): number {
+  const cap = getFastStartCap(settings);
+  const earned = getUserNonAdEarned(user, settings);
+  const remaining = Math.max(0, cap - earned);
   return Math.max(0, Math.min(Math.round(rawAmount), remaining));
 }
 
@@ -484,8 +530,9 @@ export async function completeGameAndAward(params: {
   sessionId: string;
   rawScore: number;
   pointsCandidate: number;
+  settings?: SystemSettings;
 }): Promise<number> {
-  const { user, game, sessionId, rawScore, pointsCandidate } = params;
+  const { user, game, sessionId, rawScore, pointsCandidate, settings } = params;
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
@@ -494,8 +541,8 @@ export async function completeGameAndAward(params: {
   const rawReward = meetsMinimum
     ? Math.max(0, Math.min(game.maxRewardLimit, Math.min(1000, Math.round(pointsCandidate))))
     : 0;
-  const boundedReward = clampNonAdAward(user, rawReward);
-  const nextNonAdEarned = getUserNonAdEarned(user) + boundedReward;
+  const boundedReward = clampNonAdAward(user, rawReward, settings);
+  const nextNonAdEarned = getUserNonAdEarned(user, settings) + boundedReward;
 
   const scoreId = makeId('score');
   const ledgerId = makeId('led');
@@ -553,7 +600,6 @@ export async function completeGameAndAward(params: {
         rankTitle,
         gamesPlayed: user.gamesPlayed + 1,
         nonAdEarned: nextNonAdEarned,
-        adsWatchedCount: (user.adsWatchedCount ?? 0) + 10,
         lastLedgerId: ledgerId,
         updatedAt: serverTimestamp(),
       });
@@ -589,13 +635,14 @@ export async function claimDailyCheckin(
   const nextStreak = (user.bestStreak % 7) + 1;
   const step = settings.dailyCheckinStep ?? 10;
   const rawReward = Math.min(1000, settings.dailyCheckinBase + (nextStreak - 1) * step);
-  const reward = clampNonAdAward(user, rawReward);
+  const fastCap = getFastStartCap(settings);
+  const reward = clampNonAdAward(user, rawReward, settings);
   if (reward <= 0 && !allowZeroOnCap) {
     throw new Error(
-      'Fast-Start bonus cap (1,500 PTS) reached! Earn the rest by watching completed video ads.'
+      `Fast-Start bonus cap (${fastCap.toLocaleString()} PTS) reached! Earn the rest by watching completed video ads.`
     );
   }
-  const nextNonAdEarned = getUserNonAdEarned(user) + reward;
+  const nextNonAdEarned = getUserNonAdEarned(user, settings) + reward;
   const ledgerId = makeId('led');
   const newBalance = user.balance + reward;
 
@@ -620,7 +667,6 @@ export async function claimDailyCheckin(
       xp: user.xp + 50,
       lastDailyClaimDate: today,
       nonAdEarned: nextNonAdEarned,
-      adsWatchedCount: (user.adsWatchedCount ?? 0) + 50,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -635,7 +681,8 @@ export async function claimTaskReward(
   user: UserProfile,
   task: TaskItem,
   verificationProof: string,
-  forcePending = false
+  forcePending = false,
+  settings?: SystemSettings
 ): Promise<{ status: 'claimed' | 'pending'; award: number }> {
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
@@ -678,8 +725,8 @@ export async function claimTaskReward(
   const requiresReview = task.verificationMethod === 'manual_review' || forcePending;
   const claimId = `${task.id}_${user.uid}`;
   const rawAward = Math.min(1000, task.rewardPoints);
-  const award = clampNonAdAward(user, rawAward);
-  const nextNonAdEarned = getUserNonAdEarned(user) + award;
+  const award = clampNonAdAward(user, rawAward, settings);
+  const nextNonAdEarned = getUserNonAdEarned(user, settings) + award;
 
   try {
     const existingClaimSnap = await getDocs(
@@ -732,31 +779,28 @@ export async function claimTaskReward(
       claimCount: increment(1),
       updatedAt: serverTimestamp(),
     });
-    if (award > 0) {
-      const ledgerId = makeId('led');
-      const newBalance = user.balance + award;
-      batch.set(doc(db, 'point_ledger', ledgerId), {
-        id: ledgerId,
-        userId: user.uid,
-        userHandle: user.handle,
-        type: 'task',
-        amount: award,
-        balanceAfter: newBalance,
-        title: task.title.slice(0, 120),
-        subtitle: `${task.category} quest claimed`,
-        referenceId: claimId,
-        actorId: user.uid,
-        createdAt: serverTimestamp(),
-      });
-      batch.update(doc(db, 'users', user.uid), {
-        balance: newBalance,
-        xp: user.xp + 75,
-        nonAdEarned: nextNonAdEarned,
-        adsWatchedCount: (user.adsWatchedCount ?? 0) + 40,
-        lastLedgerId: ledgerId,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    const ledgerId = makeId('led');
+    const newBalance = user.balance + award;
+    batch.set(doc(db, 'point_ledger', ledgerId), {
+      id: ledgerId,
+      userId: user.uid,
+      userHandle: user.handle,
+      type: 'task',
+      amount: award,
+      balanceAfter: newBalance,
+      title: task.title.slice(0, 120),
+      subtitle: `${task.category} quest claimed`,
+      referenceId: claimId,
+      actorId: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', user.uid), {
+      balance: newBalance,
+      xp: user.xp + 75,
+      nonAdEarned: nextNonAdEarned,
+      lastLedgerId: ledgerId,
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
     return { status: 'claimed', award };
   } catch (err) {
@@ -805,17 +849,19 @@ export async function claimReferralBonus(
     }
   }
 
-  const withinReferralCap = (user.referralsCount ?? 0) < MAX_PAID_REFERRALS;
+  const maxRefs = getMaxPaidReferrals(settings);
+  const fastCap = getFastStartCap(settings);
+  const withinReferralCap = (user.referralsCount ?? 0) < maxRefs;
   const rawAward = withinReferralCap ? Math.min(1000, referral.bonusPoints) : 0;
-  const award = clampNonAdAward(user, rawAward);
+  const award = clampNonAdAward(user, rawAward, settings);
   if (award <= 0 && !allowZeroOnCap) {
     throw new Error(
       withinReferralCap
-        ? 'Fast-Start bonus cap (1,500 PTS) reached! Earn the remaining coins by completing video ads.'
-        : `Paid referral cap (${MAX_PAID_REFERRALS}/${MAX_PAID_REFERRALS}) reached! Complete video ads to earn toward 2,000 PTS.`
+        ? `Fast-Start bonus cap (${fastCap.toLocaleString()} PTS) reached! Earn the remaining coins by completing video ads.`
+        : `Paid referral cap (${maxRefs}/${maxRefs}) reached! Complete video ads to earn toward cashout.`
     );
   }
-  const nextNonAdEarned = getUserNonAdEarned(user) + award;
+  const nextNonAdEarned = getUserNonAdEarned(user, settings) + award;
   const ledgerId = makeId('led');
   const newBalance = user.balance + award;
 
@@ -840,7 +886,6 @@ export async function claimReferralBonus(
       referralsCount: user.referralsCount + 1,
       referralEarnings: user.referralEarnings + award,
       nonAdEarned: nextNonAdEarned,
-      adsWatchedCount: (user.adsWatchedCount ?? 0) + 100,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
@@ -867,9 +912,10 @@ export async function submitWithdrawalRequest(params: {
     throw new Error(`${method} withdrawals are currently disabled by Admin. Please select another payment method.`);
   }
   const watchedAds = user.adsWatchedCount ?? 0;
-  if (watchedAds < REQUIRED_ADS_FOR_WITHDRAWAL) {
+  const requiredAds = getRequiredAds(settings);
+  if (requiredAds > 0 && watchedAds < requiredAds) {
     throw new Error(
-      `Complete ${REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()} full video ads to unlock withdrawals (${watchedAds}/${REQUIRED_ADS_FOR_WITHDRAWAL}).`
+      `Complete ${requiredAds.toLocaleString()} full video ads to unlock withdrawals (${watchedAds}/${requiredAds}).`
     );
   }
   if (amountPoints < settings.minWithdrawalPts) {
@@ -951,13 +997,13 @@ export async function claimRewardedAdBonus(params: {
   watchNumber: number;
   sourceTitle?: string;
 }): Promise<number> {
-  const { user, xpBonus = 15, providerName, zoneId, watchNumber, sourceTitle } = params;
+  const { user, rewardPoints = AD_REWARD_POINTS, xpBonus = 15, providerName, zoneId, watchNumber, sourceTitle } = params;
   if (user.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
 
-  // 5 PTS per completed video ad (100 ads total to bridge 1,500 to 2,000 PTS)
-  const boundedReward = 5;
+  // Configured ad reward (minimum 5 PTS per completed video ad, up to 20 PTS for post-cap game claim ads)
+  const boundedReward = Math.max(5, Math.min(20, Math.round(rewardPoints || AD_REWARD_POINTS)));
   const boundedXp = Math.max(15, Math.min(100, Math.round(xpBonus || 15)));
   const today = todayDateString();
   const ledgerId = makeId('led');

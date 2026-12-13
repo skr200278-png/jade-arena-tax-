@@ -14,7 +14,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { REQUIRED_ADS_FOR_WITHDRAWAL } from '../services/userService';
+import { getRequiredAds } from '../services/userService';
 import type {
   PointLedgerItem,
   SystemSettings,
@@ -85,14 +85,29 @@ export function WalletView({
     });
   }, [settings.minWithdrawalPts]);
 
+  const disabledMethodsList = settings.disabledWithdrawalMethods ?? [];
+  const enabledMethods = METHODS.filter((m) => !disabledMethodsList.includes(m.id));
+  const allMethodsDisabled = enabledMethods.length === 0;
+
+  useEffect(() => {
+    const disabled = settings.disabledWithdrawalMethods ?? [];
+    if (disabled.includes(method)) {
+      const firstActive = METHODS.find((m) => !disabled.includes(m.id));
+      if (firstActive) {
+        setMethod(firstActive.id);
+      }
+    }
+  }, [method, settings.disabledWithdrawalMethods]);
+
   const balance = profile?.balance ?? 0;
   const watchedAds = profile?.adsWatchedCount ?? 0;
-  const remainingAds = Math.max(0, REQUIRED_ADS_FOR_WITHDRAWAL - watchedAds);
-  const adsUnlocked = watchedAds >= REQUIRED_ADS_FOR_WITHDRAWAL;
-  const adsProgressPct = Math.min(
-    100,
-    Math.round((watchedAds / REQUIRED_ADS_FOR_WITHDRAWAL) * 100)
-  );
+  const requiredAds = getRequiredAds(settings);
+  const remainingAds = Math.max(0, requiredAds - watchedAds);
+  const adsUnlocked = watchedAds >= requiredAds;
+  const adsProgressPct =
+    requiredAds <= 0
+      ? 100
+      : Math.min(100, Math.round((watchedAds / requiredAds) * 100));
   const rate = Math.max(1, settings.conversionRatePtsPerUsd);
   const usdValue = (balance / rate).toFixed(2);
 
@@ -123,9 +138,13 @@ export function WalletView({
       return;
     }
     setErrorMsg('');
+    if (allMethodsDisabled || disabledMethodsList.includes(method)) {
+      setErrorMsg('This withdrawal method is currently paused by Admin. Please choose an active method.');
+      return;
+    }
     if (!adsUnlocked) {
       setErrorMsg(
-        `Complete ${remainingAds.toLocaleString()} more full video ads to unlock withdrawals (${watchedAds}/${REQUIRED_ADS_FOR_WITHDRAWAL}).`
+        `Complete ${remainingAds.toLocaleString()} more full video ads to unlock withdrawals (${watchedAds}/${requiredAds}).`
       );
       return;
     }
@@ -262,7 +281,7 @@ export function WalletView({
         </div>
       </section>
 
-      {/* Cashout Unlock Checklist (2,000 PTS + 1,000 Completed Videos) */}
+      {/* Cashout Unlock Checklist */}
       <section className="rounded-2xl border border-amber-400/25 bg-[#0D172B]/90 p-3.5">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -289,7 +308,7 @@ export function WalletView({
                   adsUnlocked ? 'text-emerald-400' : 'text-amber-300'
                 }`}
               >
-                {watchedAds.toLocaleString()} / {REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
+                {watchedAds.toLocaleString()} / {requiredAds.toLocaleString()}
               </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-[#070D19]">
@@ -327,8 +346,7 @@ export function WalletView({
         <form onSubmit={handleSubmit} className="space-y-2.5">
           <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#081020] p-1 sm:grid-cols-5">
             {METHODS.map((m) => {
-              const disabledMethods = settings.disabledWithdrawalMethods ?? [];
-              const isDisabled = disabledMethods.includes(m.id);
+              const isDisabled = disabledMethodsList.includes(m.id);
               return (
                 <button
                   key={m.id}
@@ -347,13 +365,20 @@ export function WalletView({
                         ? 'bg-emerald-500 text-slate-950'
                         : 'text-slate-400 hover:text-white'
                   }`}
-                  title={isDisabled ? 'Temporarily disabled by Admin' : undefined}
+                  title={isDisabled ? 'Temporarily paused by Admin' : undefined}
                 >
                   {m.label}
                 </button>
               );
             })}
           </div>
+          {disabledMethodsList.length > 0 && (
+            <p className="text-[11px] text-amber-300/90">
+              {allMethodsDisabled
+                ? 'All payout methods are temporarily paused by Admin.'
+                : `Temporarily paused by Admin: ${disabledMethodsList.join(', ')}. Please withdraw using an active method.`}
+            </p>
+          )}
 
           <div className="grid grid-cols-5 gap-2">
             <input
@@ -401,15 +426,17 @@ export function WalletView({
 
           <button
             type="submit"
-            disabled={submitting || !adsUnlocked}
+            disabled={submitting || !adsUnlocked || allMethodsDisabled}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-4 py-2.5 font-display text-sm font-bold text-slate-950 shadow-md transition-transform active:scale-[0.98] disabled:opacity-50"
           >
             {adsUnlocked ? <Send className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
             {submitting
               ? 'Submitting...'
-              : !adsUnlocked
-                ? `Watch ${remainingAds.toLocaleString()} More Videos to Unlock`
-                : `Request ${selectedMethod.label} Payout`}
+              : allMethodsDisabled
+                ? 'Payouts Temporarily Paused'
+                : !adsUnlocked
+                  ? `Watch ${remainingAds.toLocaleString()} More Videos to Unlock`
+                  : `Request ${selectedMethod.label} Payout`}
           </button>
         </form>
       </section>

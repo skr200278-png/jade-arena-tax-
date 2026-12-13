@@ -22,6 +22,7 @@ import {
   saveTaskAsAdmin,
 } from '../../services/adminService';
 import type {
+  SystemSettings,
   TaskCategory,
   TaskClaimItem,
   TaskItem,
@@ -31,6 +32,7 @@ import type {
 interface AdminTasksPanelProps {
   tasks: TaskItem[];
   taskClaims?: TaskClaimItem[];
+  settings?: SystemSettings;
   adminUser: FirebaseUser;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -70,7 +72,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Open our official Facebook page, tap Follow, and enter your FB name for Admin check.',
     instructions: 'Follow on Facebook, enter your FB profile name below, then submit for Admin approval.',
     placeholder: 'https://facebook.com/yourpage',
-    reward: '40',
+    reward: '10',
     category: 'Social',
     verificationMethod: 'manual_review',
   },
@@ -80,7 +82,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Open our featured post, drop a like & comment, and submit your profile name for Admin check.',
     instructions: 'Like + comment on the post, enter your @username below, and submit for Admin approval.',
     placeholder: 'https://facebook.com/yourpage/posts/123',
-    reward: '35',
+    reward: '10',
     category: 'Social',
     verificationMethod: 'manual_review',
   },
@@ -90,7 +92,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Find the hidden 6-letter code inside today’s YouTube Short or Telegram post.',
     instructions: 'Watch the video or read the post carefully and enter the secret code below.',
     placeholder: 'JADE77',
-    reward: '55',
+    reward: '15',
     category: 'Quiz',
     verificationMethod: 'code_quiz',
   },
@@ -100,7 +102,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Subscribe to our YouTube channel and enter your channel @handle for Admin check.',
     instructions: 'Subscribe on YouTube, enter your @handle below, then submit for Admin approval.',
     placeholder: 'https://youtube.com/@yourchannel',
-    reward: '50',
+    reward: '15',
     category: 'Social',
     verificationMethod: 'manual_review',
   },
@@ -110,7 +112,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Join our Telegram channel for updates & bonus gift codes.',
     instructions: 'Join the Telegram channel, then tap Verify & Claim (or enter @username if bot check is off).',
     placeholder: 'https://t.me/yourchannel',
-    reward: '45',
+    reward: '15',
     category: 'Social',
     verificationMethod: 'link_visit',
   },
@@ -120,7 +122,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Follow our TikTok profile and enter your TikTok @username for Admin check.',
     instructions: 'Follow on TikTok, enter your @username below, and submit for Admin approval.',
     placeholder: 'https://tiktok.com/@yourprofile',
-    reward: '40',
+    reward: '10',
     category: 'Social',
     verificationMethod: 'manual_review',
   },
@@ -130,7 +132,7 @@ const SOCIAL_PRESETS: Array<{
     description: 'Watch one short sponsor ad to unlock today’s bonus points.',
     instructions: 'Tap Watch Ad & Claim and view the ad completely.',
     placeholder: '',
-    reward: '30',
+    reward: '10',
     category: 'Sponsored',
     verificationMethod: 'instant',
   },
@@ -139,6 +141,7 @@ const SOCIAL_PRESETS: Array<{
 export function AdminTasksPanel({
   tasks,
   taskClaims = [],
+  settings,
   adminUser,
   onRefresh,
   onToast,
@@ -155,7 +158,7 @@ export function AdminTasksPanel({
   const [category, setCategory] = useState<TaskCategory>('Daily');
   const [imageUrl, setImageUrl] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [rewardPoints, setRewardPoints] = useState('200');
+  const [rewardPoints, setRewardPoints] = useState('15');
   const [startDate, setStartDate] = useState('2026-01-01');
   const [endDate, setEndDate] = useState('2027-12-31');
   const [maxClaims, setMaxClaims] = useState('1000');
@@ -171,7 +174,7 @@ export function AdminTasksPanel({
     setCategory('Daily');
     setImageUrl('');
     setInstructions('Follow the instructions and tap Claim.');
-    setRewardPoints('200');
+    setRewardPoints('15');
     setStartDate(new Date().toISOString().slice(0, 10));
     setEndDate('2027-12-31');
     setMaxClaims('1000');
@@ -206,7 +209,7 @@ export function AdminTasksPanel({
   const handleReviewClaim = async (claim: TaskClaimItem, approve: boolean) => {
     setReviewingId(claim.id);
     try {
-      await reviewTaskClaimAsAdmin({ claim, approve, adminUser });
+      await reviewTaskClaimAsAdmin({ claim, approve, adminUser, settings });
       await onRefresh();
       onToast(
         approve

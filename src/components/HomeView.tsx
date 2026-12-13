@@ -14,8 +14,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
-  MAX_NON_AD_COINS,
-  REQUIRED_ADS_FOR_WITHDRAWAL,
+  getFastStartCap,
+  getGamePostCapPts,
+  getMaxPaidReferrals,
+  getRequiredAds,
   todayDateString,
 } from '../services/userService';
 import type {
@@ -116,15 +118,19 @@ export function HomeView({
   const completedInCycle =
     todayClaimed && streak > 0 ? ((streak - 1) % 7) + 1 : streak % 7;
   const step = settings.dailyCheckinStep ?? 10;
-  const adsPct = Math.min(
-    100,
-    Math.round((adsWatched / REQUIRED_ADS_FOR_WITHDRAWAL) * 100)
-  );
-  const fastStartPct = Math.min(
-    100,
-    Math.round((nonAdEarned / MAX_NON_AD_COINS) * 100)
-  );
-  const fastStartFull = nonAdEarned >= MAX_NON_AD_COINS;
+  const requiredAds = getRequiredAds(settings);
+  const fastStartCap = getFastStartCap(settings);
+  const maxPaidReferrals = getMaxPaidReferrals(settings);
+  const postCapGamePts = getGamePostCapPts(settings);
+  const adsPct =
+    requiredAds <= 0
+      ? 100
+      : Math.min(100, Math.round((adsWatched / requiredAds) * 100));
+  const fastStartPct =
+    fastStartCap <= 0
+      ? 100
+      : Math.min(100, Math.round((nonAdEarned / fastStartCap) * 100));
+  const fastStartFull = nonAdEarned >= fastStartCap;
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const dayNum = i + 1;
@@ -229,7 +235,7 @@ export function HomeView({
           </button>
         </div>
 
-        {/* Dual Economy Progress: 1,000 Videos Unlock + 1,000 Fast-Start Cap */}
+        {/* Dual Economy Progress: Real Monetag Videos + Fast-Start Cap */}
         <div className="relative mt-3.5 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-3">
           <div>
             <div className="mb-1 flex items-center justify-between text-[10px]">
@@ -238,7 +244,7 @@ export function HomeView({
                 Cashout Videos
               </span>
               <span className="font-mono font-bold text-white tabular-nums">
-                {adsWatched.toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
+                {adsWatched.toLocaleString()}/{requiredAds.toLocaleString()}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">
@@ -252,10 +258,10 @@ export function HomeView({
           <div>
             <div className="mb-1 flex items-center justify-between text-[10px]">
               <span className="font-semibold text-amber-300">
-                {fastStartFull ? 'Ad-Only Phase' : 'Fast-Start Cap'}
+                {fastStartFull ? 'Video Phase' : 'Fast-Start Cap'}
               </span>
               <span className="font-mono font-bold text-white tabular-nums">
-                {nonAdEarned.toLocaleString()}/{MAX_NON_AD_COINS.toLocaleString()}
+                {nonAdEarned.toLocaleString()}/{fastStartCap.toLocaleString()}
               </span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-[#060D1A]">
@@ -276,6 +282,7 @@ export function HomeView({
       <VideoBoostersCard
         signedIn={Boolean(profile)}
         adFree={adFree}
+        adRewardPts={adRewardPts}
         chestCount={chestCount}
         spinCount={spinCount}
         chestCooldownSec={chestCooldownSec}
@@ -315,7 +322,7 @@ export function HomeView({
             ) : !adFree ? (
               <>
                 <Tv className="h-3.5 w-3.5" />
-                {fastStartFull ? 'Ad & Claim (+1)' : `Ad & Claim +${nextReward}`}
+                {fastStartFull ? `Ad & Claim (+${adRewardPts})` : `Ad & Claim +${nextReward}`}
               </>
             ) : (
               <>Claim +{nextReward}</>
@@ -436,7 +443,7 @@ export function HomeView({
                       <div className="mt-1 flex items-center gap-1 font-mono text-[11px] font-semibold text-amber-400 tabular-nums">
                         <Coins className="h-3 w-3 shrink-0" />
                         <span>
-                          {fastStartFull ? 'Ad +1 PTS' : `+${game.maxRewardLimit} PTS`}
+                          {fastStartFull ? `Min +${postCapGamePts} PTS` : `+${game.maxRewardLimit} PTS`}
                         </span>
                       </div>
                     </div>
@@ -500,7 +507,7 @@ export function HomeView({
               Invite Friends
             </h3>
             <p className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-300 tabular-nums">
-              +{settings.referralBonusPoints} PTS / friend · Max 3 paid
+              +{settings.referralBonusPoints} PTS / friend · Max {maxPaidReferrals} paid
             </p>
           </div>
           <button

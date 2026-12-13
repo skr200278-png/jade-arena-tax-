@@ -328,7 +328,7 @@ export function SpinWheelTemplateGame({
   const prizes =
     config?.wheelPrizes && config.wheelPrizes.length >= 4
       ? config.wheelPrizes.slice(0, 8)
-      : [50, 120, 80, 250, 100, 350, 75, 180];
+      : [5, 6, 7, 8, 9, 10, 8, 10];
 
   const [spinning, setSpinning] = useState(false);
   const [rotation, setRotation] = useState(0);

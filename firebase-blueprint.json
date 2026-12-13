@@ -275,12 +275,18 @@
         "dailyCheckinBase": { "type": "number" },
         "dailyCheckinStep": { "type": "number" },
         "referralBonusPoints": { "type": "number" },
+        "maxPaidReferrals": { "type": "number" },
+        "fastStartCapPts": { "type": "number" },
+        "requiredAdsForWithdrawal": { "type": "number" },
+        "adRewardPoints": { "type": "number" },
+        "gamePostCapRewardPts": { "type": "number" },
         "minAccountAgeMinutes": { "type": "number" },
         "conversionRatePtsPerUsd": { "type": "number" },
         "minWithdrawalPts": { "type": "number" },
         "withdrawalFeePct": { "type": "number" },
         "adminTelegramIds": { "type": "array" },
         "taskCategories": { "type": "array" },
+        "disabledWithdrawalMethods": { "type": "array" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["appName", "maintenanceMode", "maintenanceMessage", "dailyCheckinBase", "referralBonusPoints", "conversionRatePtsPerUsd", "minWithdrawalPts", "withdrawalFeePct"]

@@ -146,6 +146,7 @@ interface MiniFarmLifeGameProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adFree?: boolean;
+  adBonusPts?: number;
   onAdWatched?: (provider: string, source: string) => void;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
@@ -159,6 +160,7 @@ export function MiniFarmLifeGame({
   adsGramBlockId,
   telegramUserId,
   adFree = false,
+  adBonusPts = 5,
   onAdWatched,
   onFinish,
 }: MiniFarmLifeGameProps) {
@@ -375,7 +377,9 @@ export function MiniFarmLifeGame({
 
   const estimatedPts = Math.min(
     maxRewardLimit,
-    Math.max(harvestCount > 0 ? Math.min(rewardPoints, Math.round(roundScore * 0.6)) : 0, Math.round((roundScore / 45) * rewardPoints))
+    harvestCount > 0
+      ? Math.max(Math.min(5, maxRewardLimit), Math.round((roundScore / 45) * rewardPoints))
+      : 0
   );
 
   return (
@@ -537,7 +541,7 @@ export function MiniFarmLifeGame({
             <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
           <span className="text-slate-400">
-            {adFree ? 'Ad-Free Admin' : 'Monetag Video (+1 PTS)'}
+            {adFree ? 'Ad-Free Admin' : `Monetag Video (+${adBonusPts} PTS)`}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">

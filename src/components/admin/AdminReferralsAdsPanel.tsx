@@ -40,7 +40,7 @@ export function AdminReferralsAdsPanel({
   const [placementName, setPlacementName] = useState('');
   const [placementType, setPlacementType] =
     useState<AdvertisementItem['placementType']>('rewarded_video');
-  const [rewardPerView, setRewardPerView] = useState('1');
+  const [rewardPerView, setRewardPerView] = useState('5');
   const [dailyUserLimit, setDailyUserLimit] = useState('60');
   const [sdkOrSlotId, setSdkOrSlotId] = useState('');
   const [adActive, setAdActive] = useState(true);
@@ -63,7 +63,7 @@ export function AdminReferralsAdsPanel({
     setProviderName('');
     setPlacementName('');
     setPlacementType('rewarded_video');
-    setRewardPerView('1');
+    setRewardPerView('5');
     setDailyUserLimit('60');
     setSdkOrSlotId('');
     setAdActive(true);
@@ -93,7 +93,7 @@ export function AdminReferralsAdsPanel({
           providerName: providerName.trim(),
           placementName: placementName.trim(),
           placementType,
-          rewardPerView: Math.max(0, Number(rewardPerView) || 0),
+          rewardPerView: Math.max(5, Math.min(20, Number(rewardPerView) || 5)),
           dailyUserLimit: Math.max(1, Number(dailyUserLimit) || 5),
           sdkOrSlotId: sdkOrSlotId.trim() || undefined,
           active: adActive,
@@ -387,9 +387,11 @@ export function AdminReferralsAdsPanel({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Reward PTS</label>
+                <label className="mb-1 block text-[11px] text-slate-400">Reward PTS (Min 5)</label>
                 <input
                   type="number"
+                  min={5}
+                  max={20}
                   value={rewardPerView}
                   onChange={(e) => setRewardPerView(e.target.value)}
                   className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2 font-mono text-xs text-white"

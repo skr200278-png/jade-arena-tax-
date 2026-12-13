@@ -222,6 +222,11 @@ export interface SystemSettings {
   dailyCheckinBase: number;
   dailyCheckinStep: number;
   referralBonusPoints: number;
+  maxPaidReferrals?: number;
+  fastStartCapPts?: number;
+  requiredAdsForWithdrawal?: number;
+  adRewardPoints?: number;
+  gamePostCapRewardPts?: number;
   minAccountAgeMinutes: number;
   conversionRatePtsPerUsd: number;
   minWithdrawalPts: number;

@@ -21,19 +21,29 @@ import { isWithinAdCooldown } from '../lib/adGuard';
 import { showInGameRewardedAd } from '../lib/adsgram';
 import { openSafeExternalLink, triggerTelegramHaptic } from '../lib/telegram';
 import {
+  AD_REWARD_POINTS,
+  getFastStartCap,
+  getGamePostCapPts,
   getUserNonAdEarned,
-  MAX_NON_AD_COINS,
   todayDateString,
 } from '../services/userService';
-import type { TaskCategory, TaskClaimItem, TaskItem, UserProfile } from '../types';
+import type {
+  SystemSettings,
+  TaskCategory,
+  TaskClaimItem,
+  TaskItem,
+  UserProfile,
+} from '../types';
 import { VideoBoostersCard } from './VideoBoostersCard';
 
 interface TasksViewProps {
   profile: UserProfile | null;
+  settings?: SystemSettings;
   tasks: TaskItem[];
   claimedTaskIds: Set<string>;
   taskClaims?: TaskClaimItem[];
   adFree?: boolean;
+  adRewardPts?: number;
   monetagZoneId?: string;
   adsGramBlockId?: string;
   chestCount: number;
@@ -270,10 +280,12 @@ function readStoredVisits(): Record<string, number> {
 
 export function TasksView({
   profile,
+  settings,
   tasks,
   claimedTaskIds,
   taskClaims = [],
   adFree = false,
+  adRewardPts = AD_REWARD_POINTS,
   monetagZoneId,
   adsGramBlockId,
   chestCount,
@@ -364,8 +376,10 @@ export function TasksView({
 
   const today = todayDateString();
   const adsWatched = profile?.adsWatchedCount ?? 0;
-  const nonAdEarned = profile ? getUserNonAdEarned(profile) : 0;
-  const isAdOnlyPhase = nonAdEarned >= MAX_NON_AD_COINS;
+  const fastStartCap = getFastStartCap(settings);
+  const postCapGamePts = getGamePostCapPts(settings);
+  const nonAdEarned = profile ? getUserNonAdEarned(profile, settings) : 0;
+  const isAdOnlyPhase = nonAdEarned >= fastStartCap;
 
   const visibleTasks =
     filter === 'All' ? tasks : tasks.filter((t) => t.category === filter);
@@ -607,6 +621,7 @@ export function TasksView({
       <VideoBoostersCard
         signedIn={Boolean(profile)}
         adFree={adFree}
+        adRewardPts={adRewardPts}
         chestCount={chestCount}
         spinCount={spinCount}
         chestCooldownSec={chestCooldownSec}
@@ -619,7 +634,7 @@ export function TasksView({
 
       {isAdOnlyPhase && (
         <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-          Fast-Start 1,000 PTS cap reached! Use Mystery Chest, Lucky Spin, Watch Ad &amp; Claim Ads to earn strictly +1 PTS per completed video toward 2,000 PTS.
+          Fast-Start {fastStartCap.toLocaleString()} PTS cap reached! Earn min +{postCapGamePts} PTS per game round or +{adRewardPts} PTS via Mystery Chest, Lucky Spin &amp; Watch Ad toward {(settings?.minWithdrawalPts ?? 2000).toLocaleString()} PTS.
         </div>
       )}
 

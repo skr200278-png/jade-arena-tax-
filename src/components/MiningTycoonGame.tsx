@@ -75,6 +75,7 @@ interface MiningTycoonProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adFree?: boolean;
+  adBonusPts?: number;
   onAdWatched?: (provider: string, source: string) => void;
   onFinish: (rawScore: number, pointsCandidate: number, note: string) => void;
 }
@@ -88,6 +89,7 @@ export function MiningTycoonGame({
   adsGramBlockId,
   telegramUserId,
   adFree = false,
+  adBonusPts = 5,
   onAdWatched,
   onFinish,
 }: MiningTycoonProps) {
@@ -210,7 +212,9 @@ export function MiningTycoonGame({
 
   const estimatedPts = Math.min(
     maxRewardLimit,
-    Math.max(swings > 0 ? Math.min(rewardPoints, Math.round(totalMinedCash * 0.15)) : 0, Math.round((totalMinedCash / 1200) * rewardPoints))
+    totalMinedCash > 0
+      ? Math.max(Math.min(5, maxRewardLimit), Math.round((totalMinedCash / 1200) * rewardPoints))
+      : 0
   );
 
   return (
@@ -308,7 +312,7 @@ export function MiningTycoonGame({
             <Tv className="h-3.5 w-3.5" /> {adFree ? 'Admin Instant Boosters' : 'Free Ad Boosters'}
           </span>
           <span className="text-slate-400">
-            {adFree ? 'Ad-Free Admin' : 'Monetag Video (+1 PTS)'}
+            {adFree ? 'Ad-Free Admin' : `Monetag Video (+${adBonusPts} PTS)`}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">

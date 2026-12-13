@@ -17,12 +17,13 @@ import {
 import { isTelegramEnvironment } from '../lib/telegram';
 import { DEFAULT_AVATAR_URL } from '../data/defaultTemplates';
 import {
+  AD_REWARD_POINTS,
+  getFastStartCap,
+  getMaxPaidReferrals,
+  getRequiredAds,
   getUserNonAdEarned,
-  MAX_NON_AD_COINS,
-  MAX_PAID_REFERRALS,
   REFERRAL_UNLOCK_ADS,
   REFERRER_MIN_ADS,
-  REQUIRED_ADS_FOR_WITHDRAWAL,
 } from '../services/userService';
 import type {
   ReferralItem,
@@ -40,6 +41,7 @@ interface ProfileViewProps {
   soundEnabled: boolean;
   reducedMotion: boolean;
   copiedReferral: boolean;
+  adRewardPts?: number;
   onToggleSound: () => void;
   onToggleReducedMotion: () => void;
   onCopyReferral: () => void;
@@ -59,6 +61,7 @@ export function ProfileView({
   soundEnabled,
   reducedMotion,
   copiedReferral,
+  adRewardPts = AD_REWARD_POINTS,
   onToggleSound,
   onToggleReducedMotion,
   onCopyReferral,
@@ -113,6 +116,9 @@ export function ProfileView({
   }
 
   const xpPct = Math.min(100, Math.round((profile.xp / Math.max(1, profile.xpNext)) * 100));
+  const requiredAds = getRequiredAds(settings);
+  const fastStartCap = getFastStartCap(settings);
+  const maxPaidReferrals = getMaxPaidReferrals(settings);
 
   const achievements = [
     { id: 'a1', title: 'First Win', desc: 'Play 1st game', unlocked: profile.gamesPlayed >= 1 },
@@ -193,7 +199,7 @@ export function ProfileView({
           <div>
             <span className="text-[11px] text-slate-400">Videos</span>
             <p className="font-mono text-sm font-bold text-cyan-300 tabular-nums">
-              {profile.adsWatchedCount ?? 0}/{REQUIRED_ADS_FOR_WITHDRAWAL}
+              {profile.adsWatchedCount ?? 0}/{requiredAds}
             </p>
           </div>
           <div>
@@ -268,11 +274,11 @@ export function ProfileView({
             </h2>
           </div>
           <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold text-emerald-400 tabular-nums">
-            {Math.min(profile.referralsCount, MAX_PAID_REFERRALS)}/{MAX_PAID_REFERRALS} paid · {referrals.length} invited
+            {Math.min(profile.referralsCount, maxPaidReferrals)}/{maxPaidReferrals} paid · {referrals.length} invited
           </span>
         </div>
         <p className="mt-1 text-xs text-slate-400">
-          Earn +{settings.referralBonusPoints} PTS per active invite (up to {MAX_PAID_REFERRALS} paid friends = +{settings.referralBonusPoints * MAX_PAID_REFERRALS} PTS toward your {MAX_NON_AD_COINS.toLocaleString()} Fast-Start cap) + 1 Video &amp; +1 PTS on claim. Friends need {REFERRAL_UNLOCK_ADS}+ videos &amp; you need {REFERRER_MIN_ADS}+ videos (1,000 total videos required to cash out).
+          Earn +{settings.referralBonusPoints} PTS per active invite (up to {maxPaidReferrals} paid friends = +{settings.referralBonusPoints * maxPaidReferrals} PTS toward your {fastStartCap.toLocaleString()} Fast-Start cap) + 1 Video &amp; +{adRewardPts} PTS on claim. Friends need {REFERRAL_UNLOCK_ADS}+ videos &amp; you need {REFERRER_MIN_ADS}+ videos ({requiredAds.toLocaleString()} total videos required to cash out).
         </p>
 
         <div className="mt-3 flex items-center gap-2">
@@ -306,8 +312,8 @@ export function ProfileView({
             {referrals.map((ref) => {
               const myAds = profile.adsWatchedCount ?? 0;
               const referrerLocked = myAds < REFERRER_MIN_ADS;
-              const nonAdRemaining = Math.max(0, MAX_NON_AD_COINS - getUserNonAdEarned(profile));
-              const withinPaidCap = profile.referralsCount < MAX_PAID_REFERRALS;
+              const nonAdRemaining = Math.max(0, fastStartCap - getUserNonAdEarned(profile, settings));
+              const withinPaidCap = profile.referralsCount < maxPaidReferrals;
               const expectedFastStart = withinPaidCap
                 ? Math.min(ref.bonusPoints, nonAdRemaining)
                 : 0;
@@ -324,7 +330,7 @@ export function ProfileView({
                         : ref.status === 'qualified' && referrerLocked
                           ? `Unlocked · Watch ${REFERRER_MIN_ADS - myAds} more videos to claim`
                           : ref.status === 'qualified' && expectedFastStart === 0
-                            ? 'Cap reached · Watch claim ad for +1 PTS & +1 Video'
+                            ? `Cap reached · Watch claim ad for +${adRewardPts} PTS & +1 Video`
                             : ref.status}
                     </p>
                   </div>
@@ -349,13 +355,13 @@ export function ProfileView({
                       {isClaimingThis ? (
                         'Playing Ad...'
                       ) : referrerLocked ? (
-                        expectedFastStart > 0 ? `Claim +${expectedFastStart}` : 'Claim (+1 Ad)'
+                        expectedFastStart > 0 ? `Claim +${expectedFastStart}` : `Claim (+${adRewardPts} Ad)`
                       ) : (
                         <>
                           <Tv className="h-3.5 w-3.5" />
                           {expectedFastStart > 0
                             ? `Ad & Claim +${expectedFastStart}`
-                            : 'Ad & Claim (+1 PTS)'}
+                            : `Ad & Claim (+${adRewardPts} PTS)`}
                         </>
                       )}
                     </button>

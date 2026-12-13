@@ -311,6 +311,7 @@ export function AdminDashboard({
         <AdminTasksPanel
           tasks={tasks}
           taskClaims={taskClaims}
+          settings={settings}
           adminUser={adminUser}
           onRefresh={loadAll}
           onToast={onToast}
@@ -320,6 +321,7 @@ export function AdminDashboard({
       {tab === 'users' && (
         <AdminUsersPanel
           users={users}
+          settings={settings}
           adminUser={adminUser}
           onRefresh={loadAll}
           onToast={onToast}

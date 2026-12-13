@@ -19,16 +19,15 @@ import type {
   GameScoreRecord,
   PointLedgerItem,
   ReferralItem,
+  SystemSettings,
   TaskClaimItem,
   UserProfile,
 } from '../../types';
-import {
-  MAX_NON_AD_COINS,
-  REQUIRED_ADS_FOR_WITHDRAWAL,
-} from '../../services/userService';
+import { getFastStartCap, getRequiredAds } from '../../services/userService';
 
 interface AdminUsersPanelProps {
   users: UserProfile[];
+  settings?: SystemSettings;
   adminUser: FirebaseUser;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -36,10 +35,13 @@ interface AdminUsersPanelProps {
 
 export function AdminUsersPanel({
   users,
+  settings,
   adminUser,
   onRefresh,
   onToast,
 }: AdminUsersPanelProps) {
+  const requiredAds = getRequiredAds(settings);
+  const fastStartCap = getFastStartCap(settings);
   const [search, setSearch] = useState('');
   const [inspecting, setInspecting] = useState<UserProfile | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -168,8 +170,8 @@ export function AdminUsersPanel({
                     {u.referralsCount} refs
                   </p>
                   <p className="mt-0.5 font-mono text-[10px] text-cyan-300 tabular-nums">
-                    Videos: {(u.adsWatchedCount ?? 0).toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()} · Fast-Start:{' '}
-                    {(u.nonAdEarned ?? 0).toLocaleString()}/{MAX_NON_AD_COINS.toLocaleString()}
+                    Videos: {(u.adsWatchedCount ?? 0).toLocaleString()}/{requiredAds.toLocaleString()} · Fast-Start:{' '}
+                    {(u.nonAdEarned ?? 0).toLocaleString()}/{fastStartCap.toLocaleString()}
                   </p>
                 </div>
               </div>

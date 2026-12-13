@@ -22,6 +22,13 @@ import {
   saveCategoryAsAdmin,
   saveSystemSettingsAsAdmin,
 } from '../../services/adminService';
+import {
+  getAdRewardPts,
+  getFastStartCap,
+  getGamePostCapPts,
+  getMaxPaidReferrals,
+  getRequiredAds,
+} from '../../services/userService';
 import type {
   AdminRecord,
   AnnouncementItem,
@@ -65,6 +72,21 @@ export function AdminSettingsPanel({
   );
   const [minWithdrawal, setMinWithdrawal] = useState(String(settings.minWithdrawalPts));
   const [withdrawalFeePct, setWithdrawalFeePct] = useState(String(settings.withdrawalFeePct));
+  const [maxPaidReferrals, setMaxPaidReferrals] = useState(
+    String(getMaxPaidReferrals(settings))
+  );
+  const [fastStartCapPts, setFastStartCapPts] = useState(
+    String(getFastStartCap(settings))
+  );
+  const [requiredAdsForWithdrawal, setRequiredAdsForWithdrawal] = useState(
+    String(getRequiredAds(settings))
+  );
+  const [adRewardPoints, setAdRewardPoints] = useState(
+    String(getAdRewardPts(settings))
+  );
+  const [gamePostCapRewardPts, setGamePostCapRewardPts] = useState(
+    String(getGamePostCapPts(settings))
+  );
   const [tgIdsStr, setTgIdsStr] = useState(settings.adminTelegramIds.join(', '));
   const [disabledMethods, setDisabledMethods] = useState<string[]>(
     settings.disabledWithdrawalMethods ?? []
@@ -83,6 +105,11 @@ export function AdminSettingsPanel({
     setConversionRate(String(settings.conversionRatePtsPerUsd));
     setMinWithdrawal(String(settings.minWithdrawalPts));
     setWithdrawalFeePct(String(settings.withdrawalFeePct));
+    setMaxPaidReferrals(String(getMaxPaidReferrals(settings)));
+    setFastStartCapPts(String(getFastStartCap(settings)));
+    setRequiredAdsForWithdrawal(String(getRequiredAds(settings)));
+    setAdRewardPoints(String(getAdRewardPts(settings)));
+    setGamePostCapRewardPts(String(getGamePostCapPts(settings)));
     setTgIdsStr(settings.adminTelegramIds.join(', '));
     setDisabledMethods(settings.disabledWithdrawalMethods ?? []);
   }, [settings]);
@@ -209,6 +236,12 @@ export function AdminSettingsPanel({
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 20);
+      const parseBoundedInt = (raw: string, fallback: number, min: number, max: number) => {
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || raw.trim() === '') return fallback;
+        return Math.max(min, Math.min(max, Math.round(parsed)));
+      };
+
       await saveSystemSettingsAsAdmin(
         {
           ...settings,
@@ -218,13 +251,18 @@ export function AdminSettingsPanel({
           maintenanceMessage:
             maintenanceMessage.trim() ||
             'Scheduled maintenance is in progress. Please check back shortly.',
-          dailyCheckinBase: Math.max(0, Number(dailyCheckinBase) || 40),
-          dailyCheckinStep: Math.max(0, Number(dailyCheckinStep) || 10),
-          referralBonusPoints: Math.max(0, Number(referralBonusPoints) || 200),
-          minAccountAgeMinutes: Math.max(0, Number(minAccountAgeMinutes) || 0),
+          dailyCheckinBase: parseBoundedInt(dailyCheckinBase, 40, 0, 1000),
+          dailyCheckinStep: parseBoundedInt(dailyCheckinStep, 10, 0, 500),
+          referralBonusPoints: parseBoundedInt(referralBonusPoints, 200, 0, 2000),
+          maxPaidReferrals: parseBoundedInt(maxPaidReferrals, 3, 0, 20),
+          fastStartCapPts: parseBoundedInt(fastStartCapPts, 1350, 0, 1800),
+          requiredAdsForWithdrawal: parseBoundedInt(requiredAdsForWithdrawal, 600, 0, 2000),
+          adRewardPoints: parseBoundedInt(adRewardPoints, 5, 5, 10),
+          gamePostCapRewardPts: parseBoundedInt(gamePostCapRewardPts, 5, 5, 20),
+          minAccountAgeMinutes: parseBoundedInt(minAccountAgeMinutes, 0, 0, 10080),
           conversionRatePtsPerUsd: Math.max(1, Number(conversionRate) || 2000),
           minWithdrawalPts: Math.max(1, Number(minWithdrawal) || 2000),
-          withdrawalFeePct: Math.max(0, Math.min(50, Number(withdrawalFeePct) || 5)),
+          withdrawalFeePct: parseBoundedInt(withdrawalFeePct, 5, 0, 50),
           adminTelegramIds,
           disabledWithdrawalMethods: disabledMethods,
         },
@@ -245,12 +283,36 @@ export function AdminSettingsPanel({
       const res = await applyThousandAdEconomyAsAdmin(adminUser);
       await onRefresh();
       onToast(
-        `Applied 1,000-Video / 2,000-PTS Economy (${res.updatedGames} games scaled, ${res.addedTasks} video quests added)`
+        `Applied Min 5 PTS / 600-Video Economy (+5 PTS/Ad, 1,350 Fast-Start, Min 5 PTS/Game · ${res.updatedGames} games scaled)`
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to apply economy preset');
     } finally {
       setApplyingPreset(false);
+    }
+  };
+
+  const handleTogglePaymentMethod = async (methodName: string) => {
+    const nextDisabled = disabledMethods.includes(methodName)
+      ? disabledMethods.filter((x) => x !== methodName)
+      : [...disabledMethods, methodName];
+    setDisabledMethods(nextDisabled);
+    try {
+      await saveSystemSettingsAsAdmin(
+        {
+          ...settings,
+          disabledWithdrawalMethods: nextDisabled,
+        },
+        adminUser
+      );
+      await onRefresh();
+      onToast(
+        nextDisabled.includes(methodName)
+          ? `${methodName} withdrawals paused`
+          : `${methodName} withdrawals enabled`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update payment method');
     }
   };
 
@@ -261,10 +323,10 @@ export function AdminSettingsPanel({
           <div>
             <h2 className="flex items-center gap-1.5 font-display text-sm font-bold text-amber-300">
               <Sparkles className="h-4 w-4" />
-              7–8 Day 1,000-Video / 2,000-Coin Economy Sync
+              Min 5 PTS Everywhere · 600-Video Sync
             </h2>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-              Syncs Min Withdraw (2,000 PTS), Referral (+200 PTS, max 3 paid), Daily Check-In (40+10), Monetag Watch Ad (+1 PTS, 60/day), Chest/Spin (+1 PTS &amp; XP, 20/day), Games (45–70 PTS, 3/day), and disables legacy ad slots without deleting players or Free Fire matches.
+              Syncs 1,350 Fast-Start Cap, Referral (+200 PTS · Max 3 paid), Daily Check-In (40+10), Starter Tasks (10–15 PTS), Games (10 PTS Fast-Start · 5/day · Min 5 PTS after cap), Monetag Watch Ad, Chest, Spin &amp; Claim Ads (+5 PTS/ad), and 600 Real Video Cashout Unlock without deleting players or Free Fire matches.
             </p>
           </div>
         </div>
@@ -275,7 +337,7 @@ export function AdminSettingsPanel({
           className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-bold text-slate-950 active:scale-[0.98] disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${applyingPreset ? 'animate-spin' : ''}`} />
-          {applyingPreset ? 'Applying Economy Preset...' : 'Apply 1,000-Ad / 2,000-Coin Economy'}
+          {applyingPreset ? 'Applying Economy Preset...' : 'Apply Min 5 PTS / 600-Video Economy'}
         </button>
       </section>
 
@@ -364,11 +426,66 @@ export function AdminSettingsPanel({
               className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
             />
           </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-slate-400">Max Paid Referrals</label>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              value={maxPaidReferrals}
+              onChange={(e) => setMaxPaidReferrals(e.target.value)}
+              className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-slate-400">Fast-Start Cap PTS</label>
+            <input
+              type="number"
+              min={0}
+              max={1800}
+              value={fastStartCapPts}
+              onChange={(e) => setFastStartCapPts(e.target.value)}
+              className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-slate-400">Cashout Videos Req</label>
+            <input
+              type="number"
+              min={0}
+              max={2000}
+              value={requiredAdsForWithdrawal}
+              onChange={(e) => setRequiredAdsForWithdrawal(e.target.value)}
+              className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-slate-400">Ad PTS / Video (Min 5)</label>
+            <input
+              type="number"
+              min={5}
+              max={10}
+              value={adRewardPoints}
+              onChange={(e) => setAdRewardPoints(e.target.value)}
+              className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-slate-400">Min Game PTS (Post-Cap)</label>
+            <input
+              type="number"
+              min={5}
+              max={20}
+              value={gamePostCapRewardPts}
+              onChange={(e) => setGamePostCapRewardPts(e.target.value)}
+              className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+            />
+          </div>
         </div>
 
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-            Payment Methods Control (Click to Enable / Disable)
+            Payment Methods Control (Tap to Enable / Pause Anytime)
           </label>
           <div className="flex flex-wrap gap-2">
             {['TON', 'USDT', 'TG Stars', 'bKash', 'Nagad'].map((m) => {
@@ -377,19 +494,15 @@ export function AdminSettingsPanel({
                 <button
                   key={m}
                   type="button"
-                  onClick={() =>
-                    setDisabledMethods((prev) =>
-                      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
-                    )
-                  }
+                  onClick={() => void handleTogglePaymentMethod(m)}
                   className={`flex min-h-[36px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                     !isDisabled
                       ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border-white/10 bg-white/[0.03] text-slate-500 line-through'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
                   }`}
                 >
                   <span>{m}</span>
-                  <span className="text-[10px]">({!isDisabled ? 'Active' : 'Disabled'})</span>
+                  <span className="text-[10px]">({!isDisabled ? 'Active' : 'Paused'})</span>
                 </button>
               );
             })}

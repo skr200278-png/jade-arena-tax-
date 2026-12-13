@@ -8,6 +8,7 @@ import {
 interface VideoBoostersCardProps {
   signedIn: boolean;
   adFree?: boolean;
+  adRewardPts?: number;
   chestCount: number;
   spinCount: number;
   chestCooldownSec: number;
@@ -30,6 +31,7 @@ const WHEEL_SLICES: Array<{ xp: number; label: string; color: string }> = [
 export function VideoBoostersCard({
   signedIn,
   adFree = false,
+  adRewardPts = 5,
   chestCount,
   spinCount,
   chestCooldownSec,
@@ -120,7 +122,7 @@ export function VideoBoostersCard({
               Mystery Chest
             </h3>
             <p className="mt-0.5 font-mono text-[11px] font-bold text-amber-400">
-              +1 PTS &amp; +1 Video (+45 XP)
+              +{adRewardPts} PTS &amp; +1 Video (+45 XP)
             </p>
           </div>
 
@@ -140,7 +142,7 @@ export function VideoBoostersCard({
                 Wait {chestCooldownSec}s
               </>
             ) : (
-              'Open (+1 PTS)'
+              `Open (+${adRewardPts} PTS)`
             )}
           </button>
         </div>
@@ -166,7 +168,9 @@ export function VideoBoostersCard({
               Lucky Video Spin
             </h3>
             <p className="mt-0.5 font-mono text-[11px] font-bold text-emerald-300">
-              {lastSpinXp ? `+1 PTS & +${lastSpinXp} XP!` : '+1 PTS & +1 Video (+XP)'}
+              {lastSpinXp
+                ? `+${adRewardPts} PTS & +${lastSpinXp} XP!`
+                : `+${adRewardPts} PTS & +1 Video (+XP)`}
             </p>
           </div>
 

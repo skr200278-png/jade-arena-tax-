@@ -24,6 +24,11 @@ import {
 import { showMonetagRewardedAd } from '../lib/monetag';
 import { getGlobalAdCooldownRemainingSec } from '../lib/adGuard';
 import { GameArtwork } from './GameArtwork';
+import {
+  AD_REWARD_POINTS,
+  GAME_POST_CAP_REWARD_POINTS,
+  MAX_NON_AD_COINS,
+} from '../services/userService';
 import { MiniFarmLifeGame } from './MiniFarmLifeGame';
 import { MiningTycoonGame } from './MiningTycoonGame';
 import { FishCatcherGame } from './FishCatcherGame';
@@ -39,6 +44,8 @@ interface GameModalProps {
   adsGramBlockId?: string;
   telegramUserId?: string;
   adBonusPts?: number;
+  postCapGamePts?: number;
+  fastStartCapPts?: number;
   adViewsRemaining?: number;
   watchingBonusAd?: boolean;
   onClose: () => void;
@@ -63,7 +70,9 @@ export function GameModal({
   monetagZoneId,
   adsGramBlockId,
   telegramUserId,
-  adBonusPts = 1,
+  adBonusPts = AD_REWARD_POINTS,
+  postCapGamePts = GAME_POST_CAP_REWARD_POINTS,
+  fastStartCapPts = MAX_NON_AD_COINS,
   adViewsRemaining = 0,
   watchingBonusAd = false,
   onClose,
@@ -110,8 +119,9 @@ export function GameModal({
 
   const finishGame = (scoreVal: number, pointsCandidate: number, note: string) => {
     const meetsMin = scoreVal >= game.minScore;
+    const minWinPts = Math.min(Math.max(5, postCapGamePts), game.maxRewardLimit);
     const clamped = meetsMin
-      ? Math.max(0, Math.min(game.maxRewardLimit, Math.round(pointsCandidate)))
+      ? Math.max(minWinPts, Math.min(game.maxRewardLimit, Math.round(pointsCandidate)))
       : 0;
     setRawScore(Math.round(scoreVal));
     setEarnedPoints(clamped);
@@ -134,6 +144,12 @@ export function GameModal({
   };
 
   const shouldOfferClaimAd = !adFree && !fallbackReady;
+  const effectivePostCapPts =
+    rawScore >= game.minScore ? Math.max(adBonusPts, postCapGamePts) : adBonusPts;
+  const claimAdDisplayPts =
+    rawScore >= game.minScore
+      ? Math.max(adBonusPts, postCapGamePts - earnedPoints)
+      : adBonusPts;
 
   const handleClaim = async () => {
     if (previewMode) {
@@ -300,6 +316,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            adBonusPts={adBonusPts}
             onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
@@ -315,6 +332,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            adBonusPts={adBonusPts}
             onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
@@ -330,6 +348,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            adBonusPts={adBonusPts}
             onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
@@ -345,6 +364,7 @@ export function GameModal({
             adsGramBlockId={adsGramBlockId}
             telegramUserId={telegramUserId}
             adFree={adFree}
+            adBonusPts={adBonusPts}
             onAdWatched={onAdWatched}
             onFinish={finishGame}
           />
@@ -406,7 +426,7 @@ export function GameModal({
                     <span aria-hidden="true">·</span>
                     <span className="font-mono font-semibold text-amber-400 tabular-nums">
                       {nonAdCapReached
-                        ? `Claim Ad: +${adBonusPts} PTS · +1 Video`
+                        ? `Min Guaranteed: +${postCapGamePts} PTS · +1 Video`
                         : `Up to +${game.maxRewardLimit} PTS · +1 Video`}
                     </span>
                   </div>
@@ -450,20 +470,20 @@ export function GameModal({
                   {previewMode
                     ? 'Simulated Reward'
                     : nonAdCapReached
-                      ? 'Ad-Only Phase (Fast-Start Cap 1,000 Reached)'
+                      ? `Post-Cap Guaranteed Reward (Cap ${fastStartCapPts.toLocaleString()} Reached)`
                       : 'Game Fast-Start Bonus'}
                 </div>
                 <div className="mt-1 flex items-center justify-center gap-2 font-mono text-3xl font-bold text-amber-400 tabular-nums">
                   <Coins className="h-6 w-6 text-amber-400" />
                   {nonAdCapReached && !previewMode
                     ? shouldOfferClaimAd
-                      ? `+${adBonusPts} PTS + 1 Video`
+                      ? `+${effectivePostCapPts} PTS + 1 Video`
                       : '+0 PTS'
                     : `+${earnedPoints} PTS`}
                 </div>
                 {!previewMode && shouldOfferClaimAd && !nonAdCapReached && (
                   <p className="mt-1.5 font-mono text-[11px] font-semibold text-emerald-300">
-                    + {adBonusPts} PTS &amp; +1 Video on Claim Ad
+                    + {claimAdDisplayPts} PTS &amp; +1 Video on Claim Ad
                   </p>
                 )}
               </div>
@@ -495,10 +515,10 @@ export function GameModal({
                         ? `Claim Ad Ready in ${claimCooldownSec}s`
                         : nonAdCapReached
                           ? shouldOfferClaimAd
-                            ? `Watch Ad (+${adBonusPts} PTS & +1 Video)`
+                            ? `Watch Ad & Claim +${effectivePostCapPts} PTS`
                             : 'Save Round (+0 PTS)'
                           : shouldOfferClaimAd
-                            ? `Watch Ad (+${adBonusPts} PTS) & Claim +${earnedPoints}`
+                            ? `Watch Ad (+${claimAdDisplayPts} PTS) & Claim +${earnedPoints}`
                             : `Claim +${earnedPoints} PTS`}
                 </button>
                 {!previewMode && !adFree && onWatchBonusAd && adViewsRemaining > 0 && (

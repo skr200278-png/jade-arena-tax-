@@ -42,7 +42,7 @@ export function AdminGameBuilderPanel({
   const [featured, setFeatured] = useState(true);
 
   // Template-specific editors
-  const [wheelPrizesStr, setWheelPrizesStr] = useState('50, 120, 80, 250, 100, 400, 75, 180');
+  const [wheelPrizesStr, setWheelPrizesStr] = useState('5, 6, 7, 8, 9, 10, 8, 10');
   const [wordsStr, setWordsStr] = useState('EMERALD, VAULT, ARENA, CIPHER, TROPHY');
   const [tapDuration, setTapDuration] = useState('15');
   const [tapTarget, setTapTarget] = useState('20');
@@ -76,9 +76,9 @@ export function AdminGameBuilderPanel({
     if (selected.type === 'spin_wheel') {
       const parsed = wheelPrizesStr
         .split(',')
-        .map((n) => Math.max(10, Number(n.trim()) || 50))
+        .map((n) => Math.max(5, Number(n.trim()) || 5))
         .slice(0, 8);
-      return { wheelPrizes: parsed.length >= 4 ? parsed : [50, 100, 200, 300] };
+      return { wheelPrizes: parsed.length >= 4 ? parsed : [5, 6, 7, 8, 9, 10] };
     }
     if (selected.type === 'word_puzzle') {
       const words = wordsStr
@@ -107,10 +107,10 @@ export function AdminGameBuilderPanel({
     templateType: selected.type,
     templateConfig: buildTemplateConfig(),
     instructions,
-    rewardPoints: Math.max(10, Number(rewardPoints) || selected.defaultReward),
+    rewardPoints: Math.max(1, Number(rewardPoints) || selected.defaultReward),
     minScore: selected.defaultMinScore,
-    maxRewardLimit: Math.max(10, Number(maxRewardLimit) || selected.defaultMaxReward),
-    dailyPlayLimit: 3,
+    maxRewardLimit: Math.max(1, Number(maxRewardLimit) || selected.defaultMaxReward),
+    dailyPlayLimit: 5,
     durationLabel: selected.defaultDurationLabel,
     featured,
     enabled: true,
@@ -124,8 +124,8 @@ export function AdminGameBuilderPanel({
       setErrorMsg('Game title is required.');
       return;
     }
-    const rew = Math.max(10, Number(rewardPoints) || selected.defaultReward);
-    const maxRew = Math.max(10, Number(maxRewardLimit) || selected.defaultMaxReward);
+    const rew = Math.max(1, Number(rewardPoints) || selected.defaultReward);
+    const maxRew = Math.max(1, Number(maxRewardLimit) || selected.defaultMaxReward);
     if (rew > 1000 || maxRew > 1000) {
       setErrorMsg('Reward points and max limit cannot exceed 1,000 PTS.');
       return;

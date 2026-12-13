@@ -7,7 +7,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { processWithdrawalAsAdmin } from '../../services/adminService';
+import {
+  processWithdrawalAsAdmin,
+  saveSystemSettingsAsAdmin,
+} from '../../services/adminService';
 import type {
   PointLedgerItem,
   SystemSettings,
@@ -25,6 +28,8 @@ interface AdminWalletPanelProps {
   onToast: (msg: string) => void;
 }
 
+const ALL_METHODS = ['TON', 'USDT', 'TG Stars', 'bKash', 'Nagad'] as const;
+
 export function AdminWalletPanel({
   withdrawals,
   ledger,
@@ -39,7 +44,36 @@ export function AdminWalletPanel({
   const [paymentRef, setPaymentRef] = useState('');
   const [adminNote, setAdminNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [togglingMethod, setTogglingMethod] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState('');
+
+  const disabledMethods = settings.disabledWithdrawalMethods ?? [];
+
+  const handleToggleMethod = async (methodName: string) => {
+    setTogglingMethod(methodName);
+    try {
+      const nextDisabled = disabledMethods.includes(methodName)
+        ? disabledMethods.filter((m) => m !== methodName)
+        : [...disabledMethods, methodName];
+      await saveSystemSettingsAsAdmin(
+        {
+          ...settings,
+          disabledWithdrawalMethods: nextDisabled,
+        },
+        adminUser
+      );
+      await onRefresh();
+      onToast(
+        nextDisabled.includes(methodName)
+          ? `${methodName} paused for player withdrawals`
+          : `${methodName} enabled for player withdrawals`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update payment method');
+    } finally {
+      setTogglingMethod(null);
+    }
+  };
 
   const filtered =
     filter === 'all' ? withdrawals : withdrawals.filter((w) => w.status === filter);
@@ -94,6 +128,41 @@ export function AdminWalletPanel({
           Edit Rules
         </button>
       </div>
+
+      {/* Quick Payment Method On/Off Switcher */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="font-display text-xs font-bold text-white">
+            Payment Methods (Tap to Pause / Enable)
+          </h3>
+          <span className="text-[10px] text-slate-400">
+            {ALL_METHODS.length - disabledMethods.length}/{ALL_METHODS.length} Active
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {ALL_METHODS.map((m) => {
+            const isPaused = disabledMethods.includes(m);
+            return (
+              <button
+                key={m}
+                type="button"
+                disabled={togglingMethod !== null}
+                onClick={() => void handleToggleMethod(m)}
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                  !isPaused
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                }`}
+              >
+                <span>{m}</span>
+                <span className="text-[10px]">
+                  {togglingMethod === m ? '...' : !isPaused ? 'Active' : 'Paused'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Status Filter */}
       <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/[0.06] bg-[#0B1426] p-1">

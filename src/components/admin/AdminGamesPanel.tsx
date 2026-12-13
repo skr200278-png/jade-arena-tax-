@@ -80,10 +80,10 @@ export function AdminGamesPanel({
   const [gameUrl, setGameUrl] = useState('');
   const [sandboxHtml, setSandboxHtml] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [rewardPoints, setRewardPoints] = useState('45');
+  const [rewardPoints, setRewardPoints] = useState('10');
   const [minScore, setMinScore] = useState('1');
-  const [maxRewardLimit, setMaxRewardLimit] = useState('65');
-  const [dailyPlayLimit, setDailyPlayLimit] = useState('3');
+  const [maxRewardLimit, setMaxRewardLimit] = useState('10');
+  const [dailyPlayLimit, setDailyPlayLimit] = useState('5');
   const [durationLabel, setDurationLabel] = useState('15s');
   const [featured, setFeatured] = useState(false);
   const [enabled, setEnabled] = useState(true);
@@ -100,10 +100,10 @@ export function AdminGamesPanel({
     setGameUrl('');
     setSandboxHtml('');
     setInstructions('Complete the round and watch the Monetag claim ad to collect points.');
-    setRewardPoints('45');
+    setRewardPoints('10');
     setMinScore('1');
-    setMaxRewardLimit('65');
-    setDailyPlayLimit('3');
+    setMaxRewardLimit('10');
+    setDailyPlayLimit('5');
     setDurationLabel('15s');
     setFeatured(false);
     setEnabled(true);
@@ -194,7 +194,7 @@ export function AdminGamesPanel({
           rewardPoints: rewPts,
           minScore: Math.max(0, Number(minScore) || 0),
           maxRewardLimit: maxRew,
-          dailyPlayLimit: Math.max(1, Number(dailyPlayLimit) || 10),
+          dailyPlayLimit: Math.max(1, Number(dailyPlayLimit) || 5),
           durationLabel: durationLabel.trim(),
           featured,
           enabled,
@@ -223,12 +223,12 @@ export function AdminGamesPanel({
   const handleSetAllDailyLimit = async () => {
     setUpdatingLimits(true);
     try {
-      const updated = await setAllGamesDailyLimitAsAdmin(3, adminUser);
+      const updated = await setAllGamesDailyLimitAsAdmin(5, adminUser);
       await onRefresh();
       onToast(
         updated > 0
-          ? `Set 3 plays/day limit across ${updated} game(s)!`
-          : 'All games are already limited to 3 plays/day!'
+          ? `Set 5 plays/day limit across ${updated} game(s)!`
+          : 'All games are already limited to 5 plays/day!'
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Unable to update game limits.');
@@ -272,7 +272,7 @@ export function AdminGamesPanel({
             onClick={() => void handleSetAllDailyLimit()}
             className="flex min-h-[38px] items-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-300 active:scale-95 disabled:opacity-50"
           >
-            {updatingLimits ? 'Updating...' : 'All Games 3/Day'}
+            {updatingLimits ? 'Updating...' : 'All Games 5/Day'}
           </button>
           <button
             type="button"

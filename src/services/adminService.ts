@@ -28,6 +28,7 @@ import {
 import { DEFAULT_MONETAG_ZONE_ID } from '../lib/monetag';
 import {
   clampNonAdAward,
+  getFastStartCap,
   getUserNonAdEarned,
   makeId,
   stripUndefined,
@@ -337,7 +338,7 @@ export async function publishVideoQuestTasksIfNeeded(
   adminUser: FirebaseUser,
   force = false
 ): Promise<number> {
-  const storageKey = `jadearena_seeded_video_quests:${auth.app.options.projectId || 'default'}`;
+  const storageKey = `jadearena_seeded_video_quests_v2:${auth.app.options.projectId || 'default'}`;
   if (!force && typeof window !== 'undefined') {
     try {
       if (window.localStorage.getItem(storageKey) === 'done') {
@@ -350,10 +351,53 @@ export async function publishVideoQuestTasksIfNeeded(
 
   try {
     const snap = await getDocs(query(collection(db, 'tasks'), limit(100)));
-    const existingIds = new Set(snap.docs.map((d) => d.id));
-    const missing = NEW_VIDEO_QUEST_TASKS.filter((t) => !existingIds.has(t.id));
+    const existingById = new Map(snap.docs.map((d) => [d.id, d.data() as TaskItem]));
+    const missing = NEW_VIDEO_QUEST_TASKS.filter((t) => !existingById.has(t.id));
 
-    if (missing.length === 0) {
+    const batch = writeBatch(db);
+    let writes = 0;
+
+    // Deactivate legacy 700-video quest if present from old system
+    const legacy700 = existingById.get('task-video-700');
+    if (legacy700 && legacy700.active) {
+      batch.update(doc(db, 'tasks', 'task-video-700'), {
+        active: false,
+        updatedAt: serverTimestamp(),
+      });
+      writes++;
+    }
+
+    for (const task of NEW_VIDEO_QUEST_TASKS) {
+      const existing = existingById.get(task.id);
+      if (!existing) {
+        batch.set(doc(db, 'tasks', task.id), {
+          ...task,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writes++;
+      } else if (
+        force &&
+        (existing.title !== task.title ||
+          existing.description !== task.description ||
+          existing.instructions !== task.instructions ||
+          existing.verificationTarget !== task.verificationTarget ||
+          !existing.active)
+      ) {
+        batch.update(doc(db, 'tasks', task.id), {
+          title: task.title,
+          description: task.description,
+          instructions: task.instructions,
+          rewardPoints: task.rewardPoints,
+          verificationTarget: task.verificationTarget,
+          active: true,
+          updatedAt: serverTimestamp(),
+        });
+        writes++;
+      }
+    }
+
+    if (writes === 0) {
       if (typeof window !== 'undefined') {
         try {
           window.localStorage.setItem(storageKey, 'done');
@@ -364,14 +408,6 @@ export async function publishVideoQuestTasksIfNeeded(
       return 0;
     }
 
-    const batch = writeBatch(db);
-    for (const task of missing) {
-      batch.set(doc(db, 'tasks', task.id), {
-        ...task,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
     await batch.commit();
 
     if (typeof window !== 'undefined') {
@@ -387,8 +423,8 @@ export async function publishVideoQuestTasksIfNeeded(
       adminEmail: adminUser.email || 'admin',
       action: 'PUBLISH_VIDEO_QUESTS',
       targetCollection: 'tasks',
-      targetId: missing.map((t) => t.id).join(','),
-      summary: `Added ${missing.length} Video Milestone Quests`,
+      targetId: NEW_VIDEO_QUEST_TASKS.map((t) => t.id).join(','),
+      summary: `Synced 600-Video Milestone Quests (${missing.length} new, ${writes} total updated)`,
     });
     return missing.length;
   } catch (err) {
@@ -400,10 +436,11 @@ export async function applyThousandAdEconomyAsAdmin(
   adminUser: FirebaseUser
 ): Promise<{ updatedGames: number; addedTasks: number }> {
   try {
-    const [settingsSnap, gamesSnap, adsSnap] = await Promise.all([
+    const [settingsSnap, gamesSnap, adsSnap, tasksSnap] = await Promise.all([
       getDoc(doc(db, 'system_settings', 'global')),
       getDocs(query(collection(db, 'games'), limit(100))),
       getDocs(query(collection(db, 'advertisements'), limit(30))),
+      getDocs(query(collection(db, 'tasks'), limit(100))),
     ]);
 
     const currentSettings = settingsSnap.exists()
@@ -417,6 +454,11 @@ export async function applyThousandAdEconomyAsAdmin(
       dailyCheckinBase: 40,
       dailyCheckinStep: 10,
       referralBonusPoints: 200,
+      maxPaidReferrals: 3,
+      fastStartCapPts: 1350,
+      requiredAdsForWithdrawal: 600,
+      adRewardPoints: 5,
+      gamePostCapRewardPts: 5,
       minAccountAgeMinutes: 0,
       conversionRatePtsPerUsd: 2000,
       minWithdrawalPts: 2000,
@@ -430,23 +472,29 @@ export async function applyThousandAdEconomyAsAdmin(
       const g = d.data() as GameItem;
       const hasLegacyAdsGram =
         /adsgram/i.test(g.description || '') || /adsgram/i.test(g.instructions || '');
+      const hasHighSpinPrizes =
+        g.templateType === 'spin_wheel' &&
+        Array.isArray(g.templateConfig?.wheelPrizes) &&
+        g.templateConfig.wheelPrizes.some((v) => v > 10);
       const needsRescale =
-        g.rewardPoints < 35 ||
-        g.rewardPoints > 65 ||
-        g.maxRewardLimit < 50 ||
-        g.maxRewardLimit > 85 ||
-        g.dailyPlayLimit !== 3 ||
-        hasLegacyAdsGram;
+        g.rewardPoints !== 10 ||
+        g.maxRewardLimit !== 10 ||
+        g.dailyPlayLimit !== 5 ||
+        hasLegacyAdsGram ||
+        hasHighSpinPrizes;
       if (needsRescale) {
         const seedMatch = INITIAL_SEED_GAMES.find(
           (s) => s.id === g.id || (g.templateType && s.templateType === g.templateType)
         );
         const gamePatch: Record<string, unknown> = {
-          rewardPoints: seedMatch?.rewardPoints ?? 45,
-          maxRewardLimit: seedMatch?.maxRewardLimit ?? 65,
-          dailyPlayLimit: 3,
+          rewardPoints: seedMatch?.rewardPoints ?? 10,
+          maxRewardLimit: seedMatch?.maxRewardLimit ?? 10,
+          dailyPlayLimit: seedMatch?.dailyPlayLimit ?? 5,
           updatedAt: serverTimestamp(),
         };
+        if (hasHighSpinPrizes) {
+          gamePatch.templateConfig = { wheelPrizes: [5, 6, 7, 8, 9, 10, 8, 10] };
+        }
         if (/adsgram/i.test(g.description || '')) {
           gamePatch.description = (g.description || '').replace(/adsgram/gi, 'Monetag');
         }
@@ -455,6 +503,18 @@ export async function applyThousandAdEconomyAsAdmin(
         }
         batch.update(doc(db, 'games', g.id), gamePatch);
         updatedGames++;
+      }
+    });
+
+    // Rescale starter non-ad tasks if they still hold legacy high rewards
+    tasksSnap.forEach((d) => {
+      const t = d.data() as TaskItem;
+      const starterMatch = INITIAL_SEED_TASKS.find((s) => s.id === t.id);
+      if (starterMatch && t.rewardPoints > 20) {
+        batch.update(doc(db, 'tasks', t.id), {
+          rewardPoints: starterMatch.rewardPoints,
+          updatedAt: serverTimestamp(),
+        });
       }
     });
 
@@ -480,7 +540,7 @@ export async function applyThousandAdEconomyAsAdmin(
     if (monetagRewarded) {
       batch.update(doc(db, 'advertisements', monetagRewarded.id), {
         placementType: 'rewarded_video',
-        rewardPerView: 1,
+        rewardPerView: 5,
         dailyUserLimit: 60,
         active: true,
         updatedAt: serverTimestamp(),
@@ -493,7 +553,7 @@ export async function applyThousandAdEconomyAsAdmin(
         placementName: 'Watch Ad & Earn',
         sdkOrSlotId: DEFAULT_MONETAG_ZONE_ID,
         placementType: 'rewarded_video',
-        rewardPerView: 1,
+        rewardPerView: 5,
         dailyUserLimit: 60,
         verifiedImpressions: 0,
         verifiedRevenueUsd: 0,
@@ -510,10 +570,10 @@ export async function applyThousandAdEconomyAsAdmin(
     await writeAdminLog({
       adminUid: adminUser.uid,
       adminEmail: adminUser.email || 'admin',
-      action: 'APPLY_THOUSAND_AD_ECONOMY',
+      action: 'APPLY_600_AD_ECONOMY',
       targetCollection: 'system_settings',
       targetId: 'global',
-      summary: `Synced Strict 1,000-Ad / 2,000-Coin Economy (+200 PTS referral, max 3 paid; ${updatedGames} games, ${addedTasks} quests)`,
+      summary: `Synced 600 Real-Video / Min 5 PTS Economy (1,350 Fast-Start, 10 PTS/Game, Min 5 PTS post-cap, 5 PTS/Ad; ${updatedGames} games, ${addedTasks} quests)`,
     });
 
     return { updatedGames, addedTasks };
@@ -774,8 +834,9 @@ export async function reviewTaskClaimAsAdmin(params: {
   approve: boolean;
   adminUser: FirebaseUser;
   note?: string;
+  settings?: SystemSettings;
 }): Promise<void> {
-  const { claim, approve, adminUser, note } = params;
+  const { claim, approve, adminUser, note, settings } = params;
   if (claim.status !== 'pending') {
     throw new Error('This task submission has already been reviewed.');
   }
@@ -807,10 +868,11 @@ export async function reviewTaskClaimAsAdmin(params: {
       throw new Error('Player account no longer exists.');
     }
     const targetUser = userSnap.data() as UserProfile;
-    const award = clampNonAdAward(targetUser, claim.rewardPoints);
+    const fastCap = getFastStartCap(settings);
+    const award = clampNonAdAward(targetUser, claim.rewardPoints, settings);
     const ledgerId = makeId('led');
     const newBalance = targetUser.balance + award;
-    const nextNonAd = getUserNonAdEarned(targetUser) + award;
+    const nextNonAd = getUserNonAdEarned(targetUser, settings) + award;
 
     const batch = writeBatch(db);
     batch.update(doc(db, 'task_claims', claim.id), {
@@ -819,7 +881,7 @@ export async function reviewTaskClaimAsAdmin(params: {
         note ||
         (award > 0
           ? 'Verified by Admin'
-          : 'Verified by Admin (1,000 Fast-Start PTS cap reached)')
+          : `Verified by Admin (${fastCap.toLocaleString()} Fast-Start PTS cap reached)`)
       ).slice(0, 240),
       reviewedBy: adminUser.uid,
       reviewedAt: serverTimestamp(),

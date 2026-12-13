@@ -3,7 +3,12 @@ import { CheckCircle2, Coins, Crosshair, Gamepad2, Play, Trophy, Tv } from 'luci
 import type { CustomMatchItem, GameCategoryItem, GameItem } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
 import { GameArtwork } from './GameArtwork';
-import { MAX_NON_AD_COINS, REQUIRED_ADS_FOR_WITHDRAWAL } from '../services/userService';
+import {
+  AD_REWARD_POINTS,
+  GAME_POST_CAP_REWARD_POINTS,
+  MAX_NON_AD_COINS,
+  REQUIRED_ADS_FOR_WITHDRAWAL,
+} from '../services/userService';
 
 interface GamesViewProps {
   games: GameItem[];
@@ -15,6 +20,9 @@ interface GamesViewProps {
   adsWatched?: number;
   playedTodayByGame?: Record<string, number>;
   adRewardPts?: number;
+  postCapGamePts?: number;
+  fastStartCapPts?: number;
+  requiredAds?: number;
   adDailyLimit?: number;
   adViewsToday?: number;
   adCooldownSec?: number;
@@ -35,7 +43,10 @@ export function GamesView({
   nonAdEarned = 0,
   adsWatched = 0,
   playedTodayByGame = {},
-  adRewardPts = 1,
+  adRewardPts = AD_REWARD_POINTS,
+  postCapGamePts = GAME_POST_CAP_REWARD_POINTS,
+  fastStartCapPts = MAX_NON_AD_COINS,
+  requiredAds = REQUIRED_ADS_FOR_WITHDRAWAL,
   adDailyLimit = 60,
   adViewsToday = 0,
   adCooldownSec = 0,
@@ -48,7 +59,7 @@ export function GamesView({
 }: GamesViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
-  const fastStartFull = nonAdEarned >= MAX_NON_AD_COINS;
+  const fastStartFull = nonAdEarned >= fastStartCapPts;
   const remainingDailyAds = Math.max(0, adDailyLimit - adViewsToday);
 
   const categoryTabs = ['All', ...categories.map((c) => c.name)];
@@ -64,7 +75,7 @@ export function GamesView({
           Game Center
         </h1>
         <p className="text-xs text-slate-400">
-          Play up to 3 rounds per game daily · +1 Video on every claim
+          Complete a round &amp; watch 1 Monetag claim ad (+10 PTS Fast-Start, min +{postCapGamePts} PTS after cap)
         </p>
       </div>
 
@@ -75,19 +86,19 @@ export function GamesView({
             <div className="flex items-center gap-2 text-[11px] font-semibold">
               <span className="flex items-center gap-1 text-emerald-300">
                 <Tv className="h-3.5 w-3.5" />
-                Videos {adsWatched.toLocaleString()}/{REQUIRED_ADS_FOR_WITHDRAWAL.toLocaleString()}
+                Videos {adsWatched.toLocaleString()}/{requiredAds.toLocaleString()}
               </span>
               <span className="text-slate-600">·</span>
               <span className={fastStartFull ? 'text-amber-300' : 'text-slate-300'}>
                 {fastStartFull
-                  ? `Ad-Only Phase (${MAX_NON_AD_COINS.toLocaleString()}/${MAX_NON_AD_COINS.toLocaleString()})`
-                  : `Fast-Start ${nonAdEarned.toLocaleString()}/${MAX_NON_AD_COINS.toLocaleString()}`}
+                  ? `Video Phase (${fastStartCapPts.toLocaleString()}/${fastStartCapPts.toLocaleString()})`
+                  : `Fast-Start ${nonAdEarned.toLocaleString()}/${fastStartCapPts.toLocaleString()}`}
               </span>
             </div>
             <p className="text-[10px] text-slate-400">
               {fastStartFull
-                ? 'Fast-Start cap reached — every Monetag Claim & In-Game Video pays +1 PTS & +1 Video.'
-                : 'Earn Fast-Start bonus PTS + Monetag Claim Ad (+1 PTS & +1 Video) on each round.'}
+                ? `Fast-Start cap reached — games pay min +${postCapGamePts} PTS + 1 Video via Claim Ad, & Watch Ad pays +${adRewardPts} PTS.`
+                : `Earn Fast-Start bonus PTS + 1 Monetag Claim Ad (min +${postCapGamePts} PTS guaranteed) + 1 real Video on each round.`}
             </p>
           </div>
           {!adFree && onWatchAd && (
@@ -177,7 +188,7 @@ export function GamesView({
           {filtered.map((game, index) => {
             const isFullSpan = filtered.length % 2 === 1 && index === 0;
             const playedToday = playedTodayByGame[game.id] ?? 0;
-            const dailyLimit = Math.max(1, game.dailyPlayLimit || 3);
+            const dailyLimit = Math.max(1, game.dailyPlayLimit || 5);
             const limitReached = signedIn && playedToday >= dailyLimit;
             const cleanDescription = (game.description || '').replace(/adsgram/gi, 'Monetag');
 
@@ -217,7 +228,7 @@ export function GamesView({
                     <span className="flex items-center gap-1 truncate text-amber-400">
                       <Coins className="h-3.5 w-3.5 shrink-0" />
                       {fastStartFull
-                        ? `Ad +${adRewardPts} PTS`
+                        ? `Min +${postCapGamePts} PTS`
                         : `+${game.maxRewardLimit} PTS`}
                     </span>
                     <span

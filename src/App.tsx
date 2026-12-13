@@ -62,6 +62,7 @@ import {
   publishVideoQuestTasksIfNeeded,
 } from './services/adminService';
 import {
+  AD_REWARD_POINTS,
   checkDailyPlayLimit,
   claimDailyCheckin,
   claimReferralBonus,
@@ -70,9 +71,14 @@ import {
   completeGameAndAward,
   ensureUserProfile,
   fetchTodayGamePlayCounts,
+  getAdRewardPts,
+  getFastStartCap,
+  getGamePostCapPts,
+  getRequiredAds,
   getUserNonAdEarned,
   MAX_NON_AD_COINS,
   REFERRER_MIN_ADS,
+  REQUIRED_ADS_FOR_WITHDRAWAL,
   startGameSession,
   submitWithdrawalRequest,
   subscribeActiveAds,
@@ -306,12 +312,19 @@ export default function App() {
       zoneId: normalizeMonetagZoneId(slot?.sdkOrSlotId),
       providerName: slot?.providerName || 'Monetag',
       placementName: slot?.placementName || 'Watch Ad & Earn',
-      rewardPerView: 1,
+      rewardPerView: slot?.rewardPerView
+        ? Math.max(5, Math.min(20, Math.round(slot.rewardPerView)))
+        : AD_REWARD_POINTS,
       dailyLimit: slot
         ? Math.max(1, Math.min(100, Math.round(slot.dailyUserLimit || DAILY_WATCH_AD_LIMIT)))
         : DAILY_WATCH_AD_LIMIT,
     };
   }, [activeAds]);
+
+  const adRewardPts = getAdRewardPts(settings, monetagConfig.rewardPerView);
+  const fastStartCap = getFastStartCap(settings);
+  const requiredAds = getRequiredAds(settings);
+  const postCapGamePts = getGamePostCapPts(settings);
 
   const adsGramBlockId: string | undefined = undefined;
 
@@ -436,7 +449,7 @@ export default function App() {
           const publishedCount = await publishNewLevelUpGamesIfNeeded(user, false);
           await publishVideoQuestTasksIfNeeded(user, false);
 
-          const syncKey = `jadearena_economy_v5_games:${auth.app.options.projectId || 'default'}`;
+          const syncKey = `jadearena_economy_v8_min5_real600:${auth.app.options.projectId || 'default'}`;
           const alreadySynced =
             typeof window !== 'undefined' && window.localStorage.getItem(syncKey) === 'done';
           if (!alreadySynced) {
@@ -449,7 +462,7 @@ export default function App() {
               }
             }
             showRewardToast(
-              `Synced Games & 1,000-Ad Economy (3/day limit · ${syncRes.updatedGames} games updated)`
+              `Synced ${REQUIRED_ADS_FOR_WITHDRAWAL}-Video Economy (Min +${AD_REWARD_POINTS} PTS/Ad, ${MAX_NON_AD_COINS.toLocaleString()} Fast-Start · ${syncRes.updatedGames} games updated)`
             );
           } else if (publishedCount > 0) {
             showRewardToast(`Published ${publishedCount} new level-up games to Game Center`);
@@ -646,9 +659,9 @@ export default function App() {
             );
             return;
           }
-          if (getUserNonAdEarned(profile) >= MAX_NON_AD_COINS) {
+          if (getUserNonAdEarned(profile, settings) >= fastStartCap) {
             showRewardToast(
-              'Fast-Start cap (1,000 PTS) reached — complete a Monetag video ad for +1 PTS.'
+              `Fast-Start cap (${fastStartCap.toLocaleString()} PTS) reached — complete a Monetag video ad for +${adRewardPts} PTS.`
             );
             return;
           }
@@ -668,19 +681,22 @@ export default function App() {
         markAdCompleted();
         refreshAdTimers(profile.uid);
         try {
+          const baseAds = profile.adsWatchedCount ?? 0;
           const updatedSnapshot: UserProfile = {
             ...profile,
             balance: profile.balance + dailyAward,
             bestStreak: profile.bestStreak + 1,
             xp: profile.xp + 50,
             lastDailyClaimDate: today,
+            adsWatchedCount: baseAds,
+            nonAdEarned: getUserNonAdEarned(profile, settings) + dailyAward,
           };
           adBonus = await claimRewardedAdBonus({
             user: updatedSnapshot,
-            rewardPoints: 1,
+            rewardPoints: adRewardPts,
             providerName: monetagConfig.providerName,
             zoneId: monetagConfig.zoneId,
-            watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+            watchNumber: baseAds + 1,
             sourceTitle: 'Daily Check-In · Video',
           });
         } catch {
@@ -767,7 +783,7 @@ export default function App() {
       refreshAdTimers(profile.uid);
       const awarded = await claimRewardedAdBonus({
         user: profile,
-        rewardPoints: monetagConfig.rewardPerView,
+        rewardPoints: adRewardPts,
         providerName: monetagConfig.providerName,
         zoneId: monetagConfig.zoneId,
         watchNumber: nextCount,
@@ -845,7 +861,7 @@ export default function App() {
 
       const awarded = await claimRewardedAdBonus({
         user: profile,
-        rewardPoints: 1,
+        rewardPoints: adRewardPts,
         xpBonus: bonusXp,
         providerName: adResult.provider || monetagConfig.providerName,
         zoneId: monetagConfig.zoneId,
@@ -881,7 +897,7 @@ export default function App() {
         const nextIdx = (current.adsWatchedCount ?? 0) + 1;
         const awarded = await claimRewardedAdBonus({
           user: current,
-          rewardPoints: 1,
+          rewardPoints: adRewardPts,
           providerName,
           zoneId: monetagConfig.zoneId,
           watchNumber: nextIdx,
@@ -897,7 +913,7 @@ export default function App() {
         // Non-fatal if user hit concurrent write
       }
     },
-    [isAdmin, monetagConfig.zoneId, refreshAdTimers]
+    [isAdmin, adRewardPts, monetagConfig.zoneId, refreshAdTimers]
   );
 
   const handlePlayGame = async (game: GameItem) => {
@@ -949,6 +965,7 @@ export default function App() {
         sessionId: activeSessionId,
         rawScore,
         pointsCandidate,
+        settings,
       });
 
       let adBonus = 0;
@@ -956,16 +973,23 @@ export default function App() {
         markWatchAdCompleted(profile.uid);
         refreshAdTimers(profile.uid);
         try {
+          const baseAds = profile.adsWatchedCount ?? 0;
+          const meetsMin = rawScore >= game.minScore;
+          const claimAdReward = meetsMin
+            ? Math.max(adRewardPts, postCapGamePts - awarded)
+            : adRewardPts;
           const updatedUserSnapshot: UserProfile = {
             ...profile,
             balance: profile.balance + awarded,
+            adsWatchedCount: baseAds,
+            nonAdEarned: getUserNonAdEarned(profile, settings) + awarded,
           };
           adBonus = await claimRewardedAdBonus({
             user: updatedUserSnapshot,
-            rewardPoints: 1,
+            rewardPoints: claimAdReward,
             providerName: monetagConfig.providerName,
             zoneId: monetagConfig.zoneId,
-            watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+            watchNumber: baseAds + 1,
             sourceTitle: `${game.title.slice(0, 50)} · Claim Ad`,
           });
         } catch {
@@ -990,9 +1014,9 @@ export default function App() {
             ? `${game.title} + Claim Video`
             : `${game.title} Reward Added`
         );
-      } else if (getUserNonAdEarned(profile) >= MAX_NON_AD_COINS) {
+      } else if (getUserNonAdEarned(profile, settings) >= fastStartCap) {
         showRewardToast(
-          'Fast-Start 1,000 PTS cap reached — watch full video ads for +1 PTS each!'
+          `Fast-Start ${fastStartCap.toLocaleString()} PTS cap reached — watch Monetag Claim Ads for min +${postCapGamePts} PTS on games!`
         );
       } else {
         showRewardToast(`${game.title} round completed`);
@@ -1016,27 +1040,31 @@ export default function App() {
       showRewardToast(settings.maintenanceMessage);
       return;
     }
-    const res = await claimTaskReward(profile, task, proof, forcePending);
+    const res = await claimTaskReward(profile, task, proof, forcePending, settings);
     let adBonus = 0;
     if (watchedClaimAd && !isAdmin) {
       markAdCompleted();
       refreshAdTimers(profile.uid);
       try {
+        const baseAds = profile.adsWatchedCount ?? 0;
         const updatedSnapshot: UserProfile = {
           ...profile,
           balance: profile.balance + (res.status === 'claimed' ? res.award : 0),
-          xp: profile.xp + (res.status === 'claimed' && res.award > 0 ? 75 : 0),
+          xp: profile.xp + (res.status === 'claimed' ? 75 : 0),
+          adsWatchedCount: baseAds,
+          nonAdEarned:
+            getUserNonAdEarned(profile, settings) + (res.status === 'claimed' ? res.award : 0),
         };
         adBonus = await claimRewardedAdBonus({
           user: updatedSnapshot,
-          rewardPoints: 1,
+          rewardPoints: adRewardPts,
           providerName: monetagConfig.providerName,
           zoneId: monetagConfig.zoneId,
-          watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+          watchNumber: baseAds + 1,
           sourceTitle: `${task.title.slice(0, 48)} · Video`,
         });
       } catch {
-        // Do not block task claim if extra 1-coin video ledger fails
+        // Do not block task claim if extra video ledger fails
       }
     }
 
@@ -1044,7 +1072,7 @@ export default function App() {
       playSound('tap', soundEnabled);
       showRewardToast(
         adBonus > 0
-          ? `Proof submitted for "${task.title}" (+1 Video & +1 PTS credited)`
+          ? `Proof submitted for "${task.title}" (+1 Video & +${adBonus} PTS credited)`
           : `Proof submitted for "${task.title}" — waiting for Admin approval`
       );
     } else {
@@ -1130,18 +1158,21 @@ export default function App() {
         markAdCompleted();
         refreshAdTimers(profile.uid);
         try {
+          const baseAds = myAds;
           const updatedSnapshot: UserProfile = {
             ...profile,
             balance: profile.balance + award,
             referralsCount: profile.referralsCount + 1,
             referralEarnings: profile.referralEarnings + award,
+            adsWatchedCount: baseAds,
+            nonAdEarned: getUserNonAdEarned(profile, settings) + award,
           };
           adBonus = await claimRewardedAdBonus({
             user: updatedSnapshot,
-            rewardPoints: 1,
+            rewardPoints: adRewardPts,
             providerName: monetagConfig.providerName,
             zoneId: monetagConfig.zoneId,
-            watchNumber: myAds + 1,
+            watchNumber: baseAds + 1,
             sourceTitle: `Referral · ${referral.referredHandle || 'Friend'} Video`,
           });
         } catch {
@@ -1312,13 +1343,13 @@ export default function App() {
                       }
                       adProviderLabel={monetagConfig.providerName}
                       adPlacementName={monetagConfig.placementName}
-                      adRewardPts={monetagConfig.rewardPerView}
+                      adRewardPts={adRewardPts}
                       adDailyLimit={monetagConfig.dailyLimit}
                       adViewsToday={adViewsToday}
                       adCooldownSec={adCooldownSec}
                       watchingAd={watchingAd}
                       adsWatched={profile?.adsWatchedCount ?? 0}
-                      nonAdEarned={profile ? getUserNonAdEarned(profile) : 0}
+                      nonAdEarned={profile ? getUserNonAdEarned(profile, settings) : 0}
                       chestCount={chestCount}
                       spinCount={spinCount}
                       chestCooldownSec={chestCooldownSec}
@@ -1347,10 +1378,12 @@ export default function App() {
                   {activeTab === 'tasks' && (
                     <TasksView
                       profile={profile}
+                      settings={settings}
                       tasks={tasks}
                       claimedTaskIds={claimedTaskIds}
                       taskClaims={taskClaims}
                       adFree={isAdmin}
+                      adRewardPts={adRewardPts}
                       monetagZoneId={monetagConfig.zoneId}
                       adsGramBlockId={adsGramBlockId}
                       chestCount={chestCount}
@@ -1374,10 +1407,13 @@ export default function App() {
                       }
                       adFree={isAdmin}
                       signedIn={Boolean(profile)}
-                      nonAdEarned={profile ? getUserNonAdEarned(profile) : 0}
+                      nonAdEarned={profile ? getUserNonAdEarned(profile, settings) : 0}
                       adsWatched={profile?.adsWatchedCount ?? 0}
                       playedTodayByGame={playedTodayByGame}
-                      adRewardPts={monetagConfig.rewardPerView}
+                      adRewardPts={adRewardPts}
+                      postCapGamePts={postCapGamePts}
+                      fastStartCapPts={fastStartCap}
+                      requiredAds={requiredAds}
                       adDailyLimit={monetagConfig.dailyLimit}
                       adViewsToday={adViewsToday}
                       adCooldownSec={adCooldownSec}
@@ -1414,6 +1450,7 @@ export default function App() {
                       soundEnabled={soundEnabled}
                       reducedMotion={reducedMotion}
                       copiedReferral={copiedReferral}
+                      adRewardPts={adRewardPts}
                       onToggleSound={() => setSoundEnabled((s) => !s)}
                       onToggleReducedMotion={() => setReducedMotion((r) => !r)}
                       onCopyReferral={handleCopyReferral}
@@ -1444,12 +1481,14 @@ export default function App() {
           previewMode={Boolean(previewGame)}
           adFree={isAdmin}
           nonAdCapReached={
-            profile ? getUserNonAdEarned(profile) >= MAX_NON_AD_COINS : false
+            profile ? getUserNonAdEarned(profile, settings) >= fastStartCap : false
           }
           monetagZoneId={monetagConfig.zoneId}
           adsGramBlockId={adsGramBlockId}
           telegramUserId={profile?.telegramId || profile?.uid}
-          adBonusPts={monetagConfig.rewardPerView}
+          adBonusPts={adRewardPts}
+          postCapGamePts={postCapGamePts}
+          fastStartCapPts={fastStartCap}
           adViewsRemaining={Math.max(0, monetagConfig.dailyLimit - adViewsToday)}
           watchingBonusAd={watchingAd}
           onClose={() => {

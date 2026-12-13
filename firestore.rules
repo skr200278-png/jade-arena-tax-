@@ -108,15 +108,41 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/point_ledger/$(data.lastLedgerId)).data.amount <= 1000;
     }
 
+    function hasSystemSettings() {
+      return exists(/databases/$(database)/documents/system_settings/global);
+    }
+
+    function systemSettingsData() {
+      return get(/databases/$(database)/documents/system_settings/global).data;
+    }
+
+    function effectiveFastStartCap() {
+      return hasSystemSettings() && ('fastStartCapPts' in systemSettingsData())
+        ? systemSettingsData().fastStartCapPts
+        : 1350;
+    }
+
+    function effectiveMaxPaidReferrals() {
+      return hasSystemSettings() && ('maxPaidReferrals' in systemSettingsData())
+        ? systemSettingsData().maxPaidReferrals
+        : 3;
+    }
+
+    function effectiveRequiredAds() {
+      return hasSystemSettings() && ('requiredAdsForWithdrawal' in systemSettingsData())
+        ? systemSettingsData().requiredAdsForWithdrawal
+        : 600;
+    }
+
     function hasValidNonAdIncrement() {
       return incoming().balance >= existing().balance &&
         (
           !('nonAdEarned' in existing())
-            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= 1500)
+            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= effectiveFastStartCap())
             : (
                 'nonAdEarned' in incoming() &&
                 incoming().nonAdEarned == existing().nonAdEarned + (incoming().balance - existing().balance) &&
-                incoming().nonAdEarned <= 1500
+                incoming().nonAdEarned <= effectiveFastStartCap()
               )
         );
     }
@@ -352,7 +378,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'appName', 'logoUrl', 'maintenanceMode', 'maintenanceMessage', 'dailyCheckinBase',
-          'dailyCheckinStep', 'referralBonusPoints', 'minAccountAgeMinutes',
+          'dailyCheckinStep', 'referralBonusPoints', 'maxPaidReferrals', 'fastStartCapPts',
+          'requiredAdsForWithdrawal', 'adRewardPoints', 'gamePostCapRewardPts', 'minAccountAgeMinutes',
           'conversionRatePtsPerUsd', 'minWithdrawalPts', 'withdrawalFeePct',
           'adminTelegramIds', 'taskCategories', 'disabledWithdrawalMethods', 'updatedAt', 'updatedBy'
         ]) &&
@@ -363,13 +390,18 @@ service cloud.firestore {
         data.dailyCheckinBase is number && data.dailyCheckinBase >= 0 &&
         data.dailyCheckinStep is number && data.dailyCheckinStep >= 0 &&
         data.referralBonusPoints is number && data.referralBonusPoints >= 0 &&
+        (!('maxPaidReferrals' in data) || (data.maxPaidReferrals is number && data.maxPaidReferrals >= 0 && data.maxPaidReferrals <= 20)) &&
+        (!('fastStartCapPts' in data) || (data.fastStartCapPts is number && data.fastStartCapPts >= 0 && data.fastStartCapPts <= 1800)) &&
+        (!('requiredAdsForWithdrawal' in data) || (data.requiredAdsForWithdrawal is number && data.requiredAdsForWithdrawal >= 0 && data.requiredAdsForWithdrawal <= 2000)) &&
+        (!('adRewardPoints' in data) || (data.adRewardPoints is number && data.adRewardPoints >= 1 && data.adRewardPoints <= 10)) &&
+        (!('gamePostCapRewardPts' in data) || (data.gamePostCapRewardPts is number && data.gamePostCapRewardPts >= 1 && data.gamePostCapRewardPts <= 20)) &&
         data.minAccountAgeMinutes is number && data.minAccountAgeMinutes >= 0 &&
         data.conversionRatePtsPerUsd is number && data.conversionRatePtsPerUsd >= 1 &&
         data.minWithdrawalPts is number && data.minWithdrawalPts >= 1 &&
         data.withdrawalFeePct is number && data.withdrawalFeePct >= 0 && data.withdrawalFeePct <= 50 &&
         data.adminTelegramIds is list && data.adminTelegramIds.size() <= 20 &&
         data.taskCategories is list && data.taskCategories.size() <= 12 &&
-        (!('disabledWithdrawalMethods' in data) || (data.disabledWithdrawalMethods is list && data.disabledWithdrawalMethods.size() <= 10)) &&
+        (!('disabledWithdrawalMethods' in data) || (data.disabledWithdrawalMethods is list && data.disabledWithdrawalMethods.size() <= 10 && (data.disabledWithdrawalMethods.size() == 0 || data.disabledWithdrawalMethods[0] is string))) &&
         isValidId(data.updatedBy);
     }
 
@@ -451,25 +483,22 @@ service cloud.firestore {
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'telegramId', 'updatedAt']) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'level', 'rankTitle', 'gamesPlayed', 'nonAdEarned', 'adsWatchedCount', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'level', 'rankTitle', 'gamesPlayed', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 hasValidNonAdIncrement() &&
-                incoming().adsWatchedCount == (('adsWatchedCount' in existing()) ? existing().adsWatchedCount : 0) + 10 &&
                 hasValidAtomicLedgerAfter(userId, incoming()) &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'game'
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'bestStreak', 'xp', 'lastDailyClaimDate', 'nonAdEarned', 'adsWatchedCount', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'bestStreak', 'xp', 'lastDailyClaimDate', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 (!('lastDailyClaimDate' in existing()) || incoming().lastDailyClaimDate != existing().lastDailyClaimDate) &&
                 incoming().bestStreak == existing().bestStreak + 1 &&
                 hasValidNonAdIncrement() &&
-                incoming().adsWatchedCount == (('adsWatchedCount' in existing()) ? existing().adsWatchedCount : 0) + 50 &&
                 hasValidAtomicLedgerAfter(userId, incoming()) &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'daily'
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'nonAdEarned', 'adsWatchedCount', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'xp', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 hasValidNonAdIncrement() &&
-                incoming().adsWatchedCount == (('adsWatchedCount' in existing()) ? existing().adsWatchedCount : 0) + 40 &&
                 hasValidAtomicLedgerAfter(userId, incoming()) &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'task'
               ) ||
@@ -479,7 +508,7 @@ service cloud.firestore {
                 hasValidAtomicLedgerAfter(userId, incoming()) &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'ad_watch' &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.amount >= 1 &&
-                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.amount <= 10
+                getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.amount <= 20
               ) ||
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['gamesPlayed', 'xp', 'level', 'rankTitle', 'updatedAt']) &&
@@ -489,12 +518,11 @@ service cloud.firestore {
                 incoming().xp <= existing().xp + 50
               ) ||
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'referralsCount', 'referralEarnings', 'nonAdEarned', 'adsWatchedCount', 'lastLedgerId', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'referralsCount', 'referralEarnings', 'nonAdEarned', 'lastLedgerId', 'updatedAt']) &&
                 incoming().referralsCount == existing().referralsCount + 1 &&
                 incoming().referralEarnings == existing().referralEarnings + (incoming().balance - existing().balance) &&
-                (existing().referralsCount < 3 || incoming().balance == existing().balance) &&
+                (existing().referralsCount < effectiveMaxPaidReferrals() || incoming().balance == existing().balance) &&
                 hasValidNonAdIncrement() &&
-                incoming().adsWatchedCount == (('adsWatchedCount' in existing()) ? existing().adsWatchedCount : 0) + 100 &&
                 hasValidAtomicLedgerAfter(userId, incoming()) &&
                 getAfter(/databases/$(database)/documents/point_ledger/$(incoming().lastLedgerId)).data.type == 'referral'
               ) ||
@@ -654,7 +682,7 @@ service cloud.firestore {
             incoming().actorId == request.auth.uid &&
             incoming().type in ['game', 'task', 'daily', 'ad_watch', 'referral', 'withdrawal', 'custom_entry'] &&
             incoming().amount <= 1000 &&
-            (incoming().type != 'ad_watch' || (incoming().amount >= 1 && incoming().amount <= 10)) &&
+            (incoming().type != 'ad_watch' || (incoming().amount >= 1 && incoming().amount <= 20)) &&
             (incoming().type != 'withdrawal' || incoming().amount < 0) &&
             (incoming().type != 'custom_entry' || (
               incoming().amount < 0 &&
@@ -678,7 +706,7 @@ service cloud.firestore {
               incoming().amount >= 0 &&
               incoming().amount <= get(/databases/$(database)/documents/referrals/$(incoming().referenceId)).data.bonusPoints &&
               (
-                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referralsCount < 3 ||
+                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referralsCount < effectiveMaxPaidReferrals() ||
                 incoming().amount == 0
               )
             ))
@@ -741,12 +769,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
         (
           isAdmin() ||
+          effectiveRequiredAds() == 0 ||
           (
             'adsWatchedCount' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adsWatchedCount >= 600
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adsWatchedCount >= effectiveRequiredAds()
           )
         ) &&
-        (!exists(/databases/$(database)/documents/system_settings/global) || incoming().amountPoints >= get(/databases/$(database)/documents/system_settings/global).data.minWithdrawalPts) &&
+        (!exists(/databases/$(database)/documents/system_settings/global) || (
+          incoming().amountPoints >= get(/databases/$(database)/documents/system_settings/global).data.minWithdrawalPts &&
+          (!('disabledWithdrawalMethods' in get(/databases/$(database)/documents/system_settings/global).data) || !(incoming().method in get(/databases/$(database)/documents/system_settings/global).data.disabledWithdrawalMethods))
+        )) &&
         existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().amountPoints &&
         'lastLedgerId' in getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
