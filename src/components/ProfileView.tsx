@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -76,6 +76,7 @@ export function ProfileView({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [claimingRefId, setClaimingRefId] = useState<string | null>(null);
+  const claimingRefLock = useRef(false);
 
   useEffect(() => {
     setTelegramId(profile?.telegramId || '');
@@ -339,10 +340,13 @@ export function ProfileView({
                       type="button"
                       disabled={Boolean(claimingRefId)}
                       onClick={async () => {
+                        if (claimingRefLock.current) return;
+                        claimingRefLock.current = true;
                         setClaimingRefId(ref.id);
                         try {
                           await onClaimReferral(ref);
                         } finally {
+                          claimingRefLock.current = false;
                           setClaimingRefId(null);
                         }
                       }}

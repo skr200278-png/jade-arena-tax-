@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   Coins,
@@ -96,6 +96,7 @@ export function FishCatcherGame({
   const [roundScore, setRoundScore] = useState(0);
   const [statusNote, setStatusNote] = useState('Cast your deep-sea line to catch rare marine species and level up!');
   const [watchingAd, setWatchingAd] = useState<string | null>(null);
+  const watchingAdRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -172,7 +173,8 @@ export function FishCatcherGame({
   };
 
   const handleAdBoost = async (type: 'coins' | 'power' | 'net') => {
-    if (watchingAd) return;
+    if (watchingAdRef.current || watchingAd) return;
+    watchingAdRef.current = true;
     setWatchingAd(type);
     playSound('tap', soundEnabled);
 
@@ -205,6 +207,7 @@ export function FishCatcherGame({
       }
       playSound('win', soundEnabled);
     } finally {
+      watchingAdRef.current = false;
       setWatchingAd(null);
     }
   };

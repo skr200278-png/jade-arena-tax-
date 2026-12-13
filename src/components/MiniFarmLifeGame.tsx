@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
   Droplets,
@@ -171,6 +171,7 @@ export function MiniFarmLifeGame({
   const [harvestCount, setHarvestCount] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [watchingBoost, setWatchingBoost] = useState<string | null>(null);
+  const watchingBoostRef = useRef(false);
   const [statusNote, setStatusNote] = useState(
     'Plant seeds, harvest crops to level up, or watch ads for free boosts!'
   );
@@ -294,7 +295,8 @@ export function MiniFarmLifeGame({
   };
 
   const handleAdBooster = async (type: 'water' | 'fertilizer' | 'pack') => {
-    if (watchingBoost) return;
+    if (watchingBoostRef.current || watchingBoost) return;
+    watchingBoostRef.current = true;
     setWatchingBoost(type);
     playSound('tap', soundEnabled);
 
@@ -366,6 +368,7 @@ export function MiniFarmLifeGame({
 
       playSound('win', soundEnabled);
     } finally {
+      watchingBoostRef.current = false;
       setWatchingBoost(null);
     }
   };

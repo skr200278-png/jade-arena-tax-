@@ -1,4 +1,4 @@
-import { isGlobalAdFree, isWithinAdCooldown } from './adGuard';
+import { getGlobalAdCooldownRemainingSec, isGlobalAdFree, isWithinAdCooldown } from './adGuard';
 import { showMonetagRewardedAd } from './monetag';
 
 export async function showInGameRewardedAd(params: {
@@ -9,7 +9,7 @@ export async function showInGameRewardedAd(params: {
 }): Promise<{
   ok: boolean;
   provider?: 'Monetag' | 'Admin Ad-Free';
-  reason?: 'skipped' | 'unavailable';
+  reason?: 'skipped' | 'cooldown' | 'busy' | 'unavailable';
   message?: string;
 }> {
   if (params.adFree || isGlobalAdFree()) {
@@ -18,10 +18,11 @@ export async function showInGameRewardedAd(params: {
 
   // Anti-ban spacing across placements so Monetag never receives rapid duplicate triggers
   if (isWithinAdCooldown(12_000)) {
+    const rem = getGlobalAdCooldownRemainingSec(12_000);
     return {
       ok: false,
-      reason: 'unavailable',
-      message: 'Please wait a few seconds before claiming another ad.',
+      reason: 'cooldown',
+      message: `Please wait ${rem || 'a few'}s before claiming another ad.`,
     };
   }
 
@@ -34,7 +35,12 @@ export async function showInGameRewardedAd(params: {
   }
   return {
     ok: false,
-    reason: monetag.reason === 'skipped' ? 'skipped' : 'unavailable',
+    reason:
+      monetag.reason === 'skipped'
+        ? 'skipped'
+        : monetag.reason === 'busy'
+          ? 'busy'
+          : 'unavailable',
     message: monetag.message || 'No ad available right now. Please try again shortly.',
   };
 }

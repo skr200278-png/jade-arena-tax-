@@ -181,6 +181,12 @@ export default function App() {
   const signingInRef = useRef(false);
   const autoTgSignInAttemptedRef = useRef(false);
   const watchingAdRef = useRef(false);
+  const claimingDailyRef = useRef(false);
+  const claimedDailyDateRef = useRef<string | null>(null);
+  const claimingGameRef = useRef(false);
+  const claimedSessionIdsRef = useRef<Set<string>>(new Set());
+  const claimingReferralIdsRef = useRef<Set<string>>(new Set());
+  const claimedReferralIdsRef = useRef<Set<string>>(new Set());
   const latestProfileRef = useRef<UserProfile | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
@@ -608,6 +614,7 @@ export default function App() {
     playSound('tap', soundEnabled);
     triggerTelegramHaptic('tap');
     setShowNotifications(false);
+    setIsAdminView(false);
     setActiveTab(tab);
     mainScrollRef.current?.scrollTo({ top: 0 });
   };
@@ -626,11 +633,11 @@ export default function App() {
       return;
     }
     const today = todayDateString();
-    if (profile.lastDailyClaimDate === today) {
+    if (profile.lastDailyClaimDate === today || claimedDailyDateRef.current === today) {
       showRewardToast('Daily reward already claimed today.');
       return;
     }
-    if (claimingDaily) return;
+    if (claimingDailyRef.current || claimingDaily) return;
 
     const cooldownRem = !isAdmin ? getGlobalAdCooldownRemainingSec() : 0;
     if (cooldownRem > 0) {
@@ -640,6 +647,7 @@ export default function App() {
       return;
     }
 
+    claimingDailyRef.current = true;
     setClaimingDaily(true);
     playSound('tap', soundEnabled);
     try {
@@ -653,6 +661,12 @@ export default function App() {
           adFree: isAdmin,
         });
         if (!adRes.ok) {
+          if (adRes.reason === 'cooldown' || adRes.reason === 'busy') {
+            showRewardToast(
+              adRes.message || 'Please wait a few seconds before claiming Daily Check-In.'
+            );
+            return;
+          }
           if (adRes.reason === 'skipped') {
             showRewardToast(
               adRes.message || 'Complete the video ad to claim Daily Check-In.'
@@ -676,6 +690,7 @@ export default function App() {
         settings,
         watchedDailyAd || isAdmin
       );
+      claimedDailyDateRef.current = today;
       let adBonus = 0;
       if (watchedDailyAd && !isAdmin) {
         markAdCompleted();
@@ -727,6 +742,7 @@ export default function App() {
         showRewardToast(msg);
       }
     } finally {
+      claimingDailyRef.current = false;
       setClaimingDaily(false);
     }
   };
@@ -953,20 +969,28 @@ export default function App() {
     pointsCandidate: number,
     watchedClaimAd = false
   ) => {
-    if (!profile || !activeSessionId) {
+    if (claimingGameRef.current) return;
+    const sessionId = activeSessionId;
+    if (!profile || !sessionId || claimedSessionIdsRef.current.has(sessionId)) {
       setActiveGame(null);
+      setActiveSessionId(null);
       setPreviewGame(null);
       return;
     }
+
+    claimingGameRef.current = true;
     try {
       const awarded = await completeGameAndAward({
         user: profile,
         game,
-        sessionId: activeSessionId,
+        sessionId,
         rawScore,
         pointsCandidate,
         settings,
       });
+      claimedSessionIdsRef.current.add(sessionId);
+      setActiveGame(null);
+      setActiveSessionId(null);
 
       let adBonus = 0;
       if (watchedClaimAd && !isAdmin) {
@@ -1004,8 +1028,6 @@ export default function App() {
       void fetchTodayGamePlayCounts(profile.uid).then((counts) => {
         setPlayedTodayByGame(counts);
       });
-      setActiveGame(null);
-      setActiveSessionId(null);
       const totalAdded = awarded + adBonus;
       if (totalAdded > 0) {
         triggerCelebration(
@@ -1023,6 +1045,8 @@ export default function App() {
       }
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Unable to save score');
+    } finally {
+      claimingGameRef.current = false;
     }
   };
 
@@ -1119,6 +1143,12 @@ export default function App() {
 
   const handleClaimReferral = async (referral: ReferralItem) => {
     if (!profile) return;
+    if (
+      claimingReferralIdsRef.current.has(referral.id) ||
+      claimedReferralIdsRef.current.has(referral.id)
+    ) {
+      return;
+    }
     if (profile.status === 'suspended') {
       showRewardToast('Your account is currently suspended.');
       return;
@@ -1135,6 +1165,13 @@ export default function App() {
       return;
     }
 
+    const cooldownRem = !isAdmin ? getGlobalAdCooldownRemainingSec() : 0;
+    if (cooldownRem > 0) {
+      showRewardToast(`Please wait ${cooldownRem}s before claiming referral verification ad.`);
+      return;
+    }
+
+    claimingReferralIdsRef.current.add(referral.id);
     try {
       let watchedRefAd = false;
       if (!isAdmin) {
@@ -1153,6 +1190,7 @@ export default function App() {
       }
 
       const award = await claimReferralBonus(profile, referral, settings, watchedRefAd);
+      claimedReferralIdsRef.current.add(referral.id);
       let adBonus = 0;
       if (watchedRefAd && !isAdmin) {
         markAdCompleted();
@@ -1185,6 +1223,8 @@ export default function App() {
       );
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Unable to claim referral');
+    } finally {
+      claimingReferralIdsRef.current.delete(referral.id);
     }
   };
 
@@ -1466,13 +1506,12 @@ export default function App() {
             )}
           </main>
 
-          {!isAdminView && (
-            <BottomNav
-              activeTab={activeTab}
-              claimableCount={claimableCount}
-              onSelectTab={handleSelectTab}
-            />
-          )}
+          <BottomNav
+            activeTab={activeTab}
+            isAdminView={isAdminView}
+            claimableCount={claimableCount}
+            onSelectTab={handleSelectTab}
+          />
         </div>
 
         <GameModal

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Clock, Disc, Gift, Sparkles, Tv } from 'lucide-react';
 import {
   DAILY_MYSTERY_CHEST_LIMIT,
@@ -44,6 +44,7 @@ export function VideoBoostersCard({
   const [wheelDeg, setWheelDeg] = useState(0);
   const [lastSpinXp, setLastSpinXp] = useState<number | null>(null);
   const [spinningAnim, setSpinningAnim] = useState(false);
+  const busyRef = useRef(false);
 
   if (adFree) {
     return null;
@@ -61,7 +62,13 @@ export function VideoBoostersCard({
       onSignIn();
       return;
     }
-    await onOpenChest();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await onOpenChest();
+    } finally {
+      busyRef.current = false;
+    }
   };
 
   const handleSpinClick = async () => {
@@ -69,19 +76,25 @@ export function VideoBoostersCard({
       onSignIn();
       return;
     }
-    const targetIdx = Math.floor(Math.random() * WHEEL_SLICES.length);
-    const chosen = WHEEL_SLICES[targetIdx];
-    const ok = await onSpinWheel(chosen.xp);
-    if (!ok) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const targetIdx = Math.floor(Math.random() * WHEEL_SLICES.length);
+      const chosen = WHEEL_SLICES[targetIdx];
+      const ok = await onSpinWheel(chosen.xp);
+      if (!ok) return;
 
-    const sliceAngle = 360 / WHEEL_SLICES.length;
-    const stopAngle = 360 - targetIdx * sliceAngle - sliceAngle / 2;
-    setSpinningAnim(true);
-    setWheelDeg((prev) => prev + 720 + (stopAngle - (prev % 360) + 360) % 360);
-    setLastSpinXp(chosen.xp);
-    window.setTimeout(() => {
-      setSpinningAnim(false);
-    }, 1100);
+      const sliceAngle = 360 / WHEEL_SLICES.length;
+      const stopAngle = 360 - targetIdx * sliceAngle - sliceAngle / 2;
+      setSpinningAnim(true);
+      setWheelDeg((prev) => prev + 720 + (stopAngle - (prev % 360) + 360) % 360);
+      setLastSpinXp(chosen.xp);
+      window.setTimeout(() => {
+        setSpinningAnim(false);
+      }, 1100);
+    } finally {
+      busyRef.current = false;
+    }
   };
 
   return (

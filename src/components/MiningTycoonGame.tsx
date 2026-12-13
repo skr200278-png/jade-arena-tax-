@@ -99,6 +99,7 @@ export function MiningTycoonGame({
   const [swings, setSwings] = useState(0);
   const [statusNote, setStatusNote] = useState('Tap shafts to mine or upgrade veins for passive income!');
   const [watchingAd, setWatchingAd] = useState<string | null>(null);
+  const watchingAdRef = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -172,7 +173,8 @@ export function MiningTycoonGame({
   };
 
   const handleAdBoost = async (type: 'cash' | 'manager' | 'auto') => {
-    if (watchingAd) return;
+    if (watchingAdRef.current || watchingAd) return;
+    watchingAdRef.current = true;
     setWatchingAd(type);
     playSound('tap', soundEnabled);
 
@@ -206,6 +208,7 @@ export function MiningTycoonGame({
       }
       playSound('win', soundEnabled);
     } finally {
+      watchingAdRef.current = false;
       setWatchingAd(null);
     }
   };

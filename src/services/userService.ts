@@ -284,7 +284,7 @@ export function subscribeEnabledGames(
   onData: (games: GameItem[]) => void,
   onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'games'), where('enabled', '==', true), limit(50));
+  const q = query(collection(db, 'games'), where('enabled', '==', true), limit(100));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as GameItem)),
@@ -319,7 +319,7 @@ export function subscribeActiveTasks(
   onData: (tasks: TaskItem[]) => void,
   onPermissionError?: (err: unknown) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'tasks'), where('active', '==', true), limit(50));
+  const q = query(collection(db, 'tasks'), where('active', '==', true), limit(100));
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => d.data() as TaskItem)),

@@ -91,6 +91,7 @@ export function TowerBuilderGame({
   const [buildCount, setBuildCount] = useState(0);
   const [statusNote, setStatusNote] = useState('Build skyscraper floors, collect rent, and level up your tower!');
   const [watchingAd, setWatchingAd] = useState<string | null>(null);
+  const watchingAdRef = useRef(false);
   const towerRef = useRef(tower);
   towerRef.current = tower;
 
@@ -152,7 +153,8 @@ export function TowerBuilderGame({
   };
 
   const handleAdBoost = async (type: 'cash' | 'rent' | 'seed') => {
-    if (watchingAd) return;
+    if (watchingAdRef.current || watchingAd) return;
+    watchingAdRef.current = true;
     setWatchingAd(type);
     playSound('tap', soundEnabled);
 
@@ -192,6 +194,7 @@ export function TowerBuilderGame({
       }
       playSound('win', soundEnabled);
     } finally {
+      watchingAdRef.current = false;
       setWatchingAd(null);
     }
   };

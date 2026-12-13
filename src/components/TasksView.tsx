@@ -17,7 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
-import { isWithinAdCooldown } from '../lib/adGuard';
+import { getGlobalAdCooldownRemainingSec, isWithinAdCooldown } from '../lib/adGuard';
 import { showInGameRewardedAd } from '../lib/adsgram';
 import { openSafeExternalLink, triggerTelegramHaptic } from '../lib/telegram';
 import {
@@ -306,10 +306,14 @@ export function TasksView({
   const [nowTs, setNowTs] = useState(() => Date.now());
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [locallySubmitted, setLocallySubmitted] = useState<Record<string, 'claimed' | 'pending'>>({});
+  const [adCooldownSec, setAdCooldownSec] = useState(() => getGlobalAdCooldownRemainingSec());
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   const activeTaskIdRef = useRef<string | null>(null);
   const leftAppAtRef = useRef<number | null>(null);
+  const busyTaskIdsRef = useRef<Set<string>>(new Set());
+  const submittedTaskIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -319,6 +323,13 @@ export function TasksView({
       // Ignore storage write failure
     }
   }, [visitStartedAt]);
+
+  useEffect(() => {
+    const sync = () => setAdCooldownSec(adFree ? 0 : getGlobalAdCooldownRemainingSec());
+    sync();
+    const timer = window.setInterval(sync, 1000);
+    return () => window.clearInterval(timer);
+  }, [adFree, busyId, locallySubmitted]);
 
   // Tick timer while any link-visit verification countdown is active
   useEffect(() => {
@@ -454,40 +465,49 @@ export function TasksView({
       onSignIn();
       return;
     }
-    setErrorMsg('');
-
-    const socialMeta = detectSocialPlatform(task);
-    const isTelegramLink = socialMeta?.platform === 'Telegram';
-    const isLinkFlow =
-      task.verificationMethod === 'link_visit' ||
-      task.verificationMethod === 'manual_review' ||
-      Boolean(socialMeta);
-
-    if (isLinkFlow) {
-      const targetUrl = normalizeHttpUrl(task.verificationTarget);
-      if (targetUrl) {
-        const remaining = getVisitSecondsRemaining(task.id);
-        if (remaining === null) {
-          handleOpenVisitLink(task);
-          return;
-        }
-        if (remaining > 0) {
-          setErrorMsg(
-            `Complete the action on the opened page first (${remaining}s remaining).`
-          );
-          return;
-        }
-      }
+    if (
+      busyTaskIdsRef.current.has(task.id) ||
+      submittedTaskIdsRef.current.has(task.id) ||
+      locallySubmitted[task.id] ||
+      claimedTaskIds.has(task.id)
+    ) {
+      return;
     }
 
-    let proof =
-      task.verificationMethod === 'code_quiz'
-        ? codeInputs[task.id] || ''
-        : 'verified';
-    let forcePending = task.verificationMethod === 'manual_review';
+    setErrorMsg('');
+    busyTaskIdsRef.current.add(task.id);
+    setBusyId(task.id);
 
     try {
-      setBusyId(task.id);
+      const socialMeta = detectSocialPlatform(task);
+      const isTelegramLink = socialMeta?.platform === 'Telegram';
+      const isLinkFlow =
+        task.verificationMethod === 'link_visit' ||
+        task.verificationMethod === 'manual_review' ||
+        Boolean(socialMeta);
+
+      if (isLinkFlow) {
+        const targetUrl = normalizeHttpUrl(task.verificationTarget);
+        if (targetUrl) {
+          const remaining = getVisitSecondsRemaining(task.id);
+          if (remaining === null) {
+            handleOpenVisitLink(task);
+            return;
+          }
+          if (remaining > 0) {
+            setErrorMsg(
+              `Complete the action on the opened page first (${remaining}s remaining).`
+            );
+            return;
+          }
+        }
+      }
+
+      let proof =
+        task.verificationMethod === 'code_quiz'
+          ? codeInputs[task.id] || ''
+          : 'verified';
+      let forcePending = task.verificationMethod === 'manual_review';
 
       if (isLinkFlow) {
         if (isTelegramLink) {
@@ -517,7 +537,7 @@ export function TasksView({
         }
       }
 
-      // Monetize task completion via Monetag when eligible and not in cooldown
+      // Monetize task completion via Monetag; never waive the ad just because cooldown is active
       const strictAdTask =
         isAdOnlyPhase ||
         task.category === 'Sponsored' ||
@@ -527,8 +547,14 @@ export function TasksView({
       const needsAdForIncome =
         !adFree &&
         shouldMonetizeTaskClaim() &&
-        (strictAdTask || !adFallbackTasks[task.id]) &&
-        !isWithinAdCooldown();
+        (strictAdTask || !adFallbackTasks[task.id]);
+
+      if (needsAdForIncome && isWithinAdCooldown()) {
+        const rem = getGlobalAdCooldownRemainingSec();
+        setAdCooldownSec(rem);
+        setErrorMsg(`Please wait ${rem}s before watching the verification ad for this task.`);
+        return;
+      }
 
       let watchedClaimAd = false;
       if (needsAdForIncome) {
@@ -539,6 +565,11 @@ export function TasksView({
           adFree,
         });
         if (!adRes.ok) {
+          if (adRes.reason === 'cooldown' || adRes.reason === 'busy') {
+            setAdCooldownSec(getGlobalAdCooldownRemainingSec());
+            setErrorMsg(adRes.message || 'Please wait a few seconds before watching the next ad.');
+            return;
+          }
           if (adRes.reason === 'skipped' || strictAdTask) {
             setErrorMsg(
               adRes.message || 'Watch the full verification ad without skipping to submit.'
@@ -553,6 +584,11 @@ export function TasksView({
       }
 
       await onClaimTask(task, proof, forcePending, watchedClaimAd);
+      submittedTaskIdsRef.current.add(task.id);
+      setLocallySubmitted((prev) => ({
+        ...prev,
+        [task.id]: forcePending ? 'pending' : 'claimed',
+      }));
     } catch (err) {
       let msg = err instanceof Error ? err.message : 'Unable to claim task.';
       if (msg.startsWith('{')) {
@@ -568,7 +604,9 @@ export function TasksView({
       }
       setErrorMsg(msg);
     } finally {
+      busyTaskIdsRef.current.delete(task.id);
       setBusyId(null);
+      setAdCooldownSec(adFree ? 0 : getGlobalAdCooldownRemainingSec());
     }
   };
 
@@ -656,8 +694,13 @@ export function TasksView({
           {visibleTasks.map((task) => {
             const claimRecord = taskClaims.find((c) => c.taskId === task.id);
             const claimStatus = claimRecord?.status;
-            const isClaimed = claimStatus === 'claimed' || (!claimRecord && claimedTaskIds.has(task.id));
-            const isPendingReview = claimStatus === 'pending';
+            const localStatus = locallySubmitted[task.id];
+            const isClaimed =
+              claimStatus === 'claimed' ||
+              localStatus === 'claimed' ||
+              (!claimRecord && claimedTaskIds.has(task.id));
+            const isPendingReview =
+              claimStatus === 'pending' || (!claimStatus && localStatus === 'pending');
             const isRejected = claimStatus === 'rejected';
             const hasSubmission = isClaimed || isPendingReview || isRejected;
             const quotaReached = task.claimCount >= task.maxClaims;
@@ -716,8 +759,7 @@ export function TasksView({
             const monetizedClaim =
               !adFree &&
               shouldMonetizeTaskClaim() &&
-              (strictAdTask || !adFallbackTasks[task.id]) &&
-              !isWithinAdCooldown();
+              (strictAdTask || !adFallbackTasks[task.id]);
 
             return (
               <div
@@ -928,10 +970,11 @@ export function TasksView({
                       outOfWindow ||
                       isVerifyingVisit ||
                       (isAdQuest && !adQuestReady) ||
-                      busyId === task.id
+                      busyId === task.id ||
+                      (monetizedClaim && !needsVisit && adCooldownSec > 0)
                     }
                     onClick={() => handleAction(task)}
-                    className={`flex min-h-[40px] min-w-[120px] shrink-0 items-center justify-center gap-1 rounded-xl px-3.5 text-xs font-bold transition-transform active:scale-95 ${
+                    className={`flex min-h-[40px] min-w-[120px] shrink-0 items-center justify-center gap-1 rounded-xl px-3.5 text-xs font-bold transition-transform active:scale-95 disabled:opacity-60 ${
                       isClaimed
                         ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
                         : isPendingReview
@@ -940,7 +983,7 @@ export function TasksView({
                             ? 'border border-rose-500/30 bg-rose-500/10 text-rose-300'
                             : quotaReached || outOfWindow || (isAdQuest && !adQuestReady)
                               ? 'border border-white/10 bg-white/5 text-slate-500'
-                              : isVerifyingVisit
+                              : isVerifyingVisit || (monetizedClaim && !needsVisit && adCooldownSec > 0)
                                 ? 'border border-amber-400/35 bg-amber-500/15 text-amber-200'
                                 : needsVisit
                                   ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
@@ -978,6 +1021,11 @@ export function TasksView({
                       <>
                         <ExternalLink className="h-3.5 w-3.5" />
                         {socialMeta ? socialMeta.actionLabel : 'Visit'}
+                      </>
+                    ) : monetizedClaim && adCooldownSec > 0 ? (
+                      <>
+                        <Clock className="h-3.5 w-3.5" />
+                        Ad Ready ({adCooldownSec}s)
                       </>
                     ) : isVerifiedReady ? (
                       <>

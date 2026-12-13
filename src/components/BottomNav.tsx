@@ -4,6 +4,7 @@ import type { TabId } from '../types';
 
 interface BottomNavProps {
   activeTab: TabId;
+  isAdminView?: boolean;
   claimableCount: number;
   onSelectTab: (tab: TabId) => void;
 }
@@ -22,6 +23,7 @@ const NAV_ITEMS: Array<{
 
 export function BottomNav({
   activeTab,
+  isAdminView = false,
   claimableCount,
   onSelectTab,
 }: BottomNavProps) {
@@ -32,7 +34,7 @@ export function BottomNav({
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1.5">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id;
+          const isActive = !isAdminView && activeTab === id;
           return (
             <button
               key={id}

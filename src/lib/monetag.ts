@@ -125,14 +125,14 @@ export async function initMonetagInAppInterstitial(_rawZoneId?: string | null): 
 export async function showMonetagRewardedAd(params?: {
   zoneId?: string | null;
   ymid?: string | null;
-}): Promise<{ ok: boolean; reason?: 'unavailable' | 'skipped'; message?: string }> {
+}): Promise<{ ok: boolean; reason?: 'unavailable' | 'skipped' | 'busy'; message?: string }> {
   if (isGlobalAdFree()) {
     return { ok: true };
   }
   if (isAdInFlight() || !tryAcquireAdLock()) {
     return {
       ok: false,
-      reason: 'unavailable',
+      reason: 'busy',
       message: 'Another ad is currently loading. Please wait a moment.',
     };
   }

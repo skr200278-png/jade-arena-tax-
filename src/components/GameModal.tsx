@@ -22,7 +22,7 @@ import {
   WordPuzzleTemplateGame,
 } from './BuilderGameTemplates';
 import { showMonetagRewardedAd } from '../lib/monetag';
-import { getGlobalAdCooldownRemainingSec } from '../lib/adGuard';
+import { getGlobalAdCooldownRemainingSec, isWithinAdCooldown } from '../lib/adGuard';
 import { GameArtwork } from './GameArtwork';
 import {
   AD_REWARD_POINTS,
@@ -89,6 +89,8 @@ export function GameModal({
   const [adStatusNote, setAdStatusNote] = useState('');
   const [fallbackReady, setFallbackReady] = useState(false);
   const [claimCooldownSec, setClaimCooldownSec] = useState(0);
+  const claimingRef = useRef(false);
+  const roundClaimedRef = useRef(false);
 
   useEffect(() => {
     if (game) {
@@ -98,6 +100,8 @@ export function GameModal({
       setSummaryNote('');
       setRoundKey((k) => k + 1);
       setClaiming(false);
+      claimingRef.current = false;
+      roundClaimedRef.current = false;
       setAdStatusNote('');
       setFallbackReady(false);
       setClaimCooldownSec(0);
@@ -135,8 +139,10 @@ export function GameModal({
   };
 
   const handleRestart = () => {
+    if (claimingRef.current) return;
     playSound('tap', soundEnabled);
     setRoundKey((k) => k + 1);
+    roundClaimedRef.current = false;
     setEarnedPoints(0);
     setAdStatusNote('');
     setFallbackReady(false);
@@ -156,10 +162,16 @@ export function GameModal({
       onClose();
       return;
     }
-    if (shouldOfferClaimAd && claimCooldownSec > 0) {
-      setAdStatusNote(`Monetag ad ready in ${claimCooldownSec}s to protect your account.`);
+    if (claimingRef.current || roundClaimedRef.current) {
       return;
     }
+    if (shouldOfferClaimAd && (claimCooldownSec > 0 || isWithinAdCooldown())) {
+      const rem = Math.max(claimCooldownSec, getGlobalAdCooldownRemainingSec());
+      setClaimCooldownSec(rem);
+      setAdStatusNote(`Monetag ad ready in ${rem}s to protect your account.`);
+      return;
+    }
+    claimingRef.current = true;
     setClaiming(true);
     setAdStatusNote('');
     let watchedClaimAd = false;
@@ -170,22 +182,28 @@ export function GameModal({
           ymid: `${telegramUserId || 'guest'}_gc_${Date.now().toString(36)}`,
         });
         if (!adResult.ok) {
+          if (adResult.reason === 'busy') {
+            setAdStatusNote(adResult.message || 'Another ad is currently loading. Please wait a moment.');
+            return;
+          }
           if (adResult.reason === 'skipped') {
             setAdStatusNote(adResult.message || 'Watch the full ad to claim your coins.');
             return;
           }
+          if (nonAdCapReached) {
+            setAdStatusNote('Ad unavailable right now. Check connection/ad-blocker and tap Retry to watch & claim.');
+            return;
+          }
           setFallbackReady(true);
-          setAdStatusNote(
-            nonAdCapReached
-              ? 'Ad unavailable right now (0 video bonus). Tap below to save round, or retry Watch Extra Video.'
-              : 'Ad unavailable on this connection. Tap Claim below to collect.'
-          );
+          setAdStatusNote('Ad unavailable on this connection. Tap Claim below to collect.');
           return;
         }
         watchedClaimAd = true;
       }
+      roundClaimedRef.current = true;
       await onClaimReward(game, rawScore, earnedPoints, watchedClaimAd);
     } finally {
+      claimingRef.current = false;
       setClaiming(false);
     }
   };
