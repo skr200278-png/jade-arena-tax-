@@ -1376,7 +1376,7 @@ export default function App() {
           {/* Dedicated Scrollable Viewport between pinned Header and BottomNav */}
           <main
             ref={mainScrollRef}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pt-1 pb-[calc(5.25rem+max(8px,var(--tg-safe-bottom,env(safe-area-inset-bottom,0px))))]"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pt-1 pb-[calc(5.75rem+max(14px,var(--tg-safe-bottom,env(safe-area-inset-bottom,0px))))]"
           >
             {isAdminView && isAdmin && firebaseUser ? (
               <AdminDashboard

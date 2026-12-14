@@ -28,6 +28,128 @@
       rel="stylesheet"
     />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      netlify-drawer,
+      [id*="netlify"],
+      [class*="netlify"],
+      [data-netlify-deploy-preview],
+      iframe[src*="netlify"],
+      a[href*="netlify.com"] {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        width: 0 !important;
+        height: 0 !important;
+      }
+    </style>
+    <script>
+      (function () {
+        if (typeof window === 'undefined' || typeof Element === 'undefined') return;
+        var shadowMap = new WeakMap();
+        var origAttachShadow = Element.prototype.attachShadow;
+        if (typeof origAttachShadow === 'function') {
+          Element.prototype.attachShadow = function (init) {
+            var root = origAttachShadow.call(this, init);
+            try {
+              shadowMap.set(this, root);
+            } catch (e) {}
+            return root;
+          };
+        }
+        function isRootOrChild(el) {
+          var root = document.getElementById('root');
+          return root && (el === root || root.contains(el));
+        }
+        function looksLikeNetlify(el) {
+          if (!el || el.nodeType !== 1 || isRootOrChild(el)) return false;
+          var tag = (el.tagName || '').toLowerCase();
+          if (tag === 'html' || tag === 'head' || tag === 'body' || tag === 'style' || tag === 'link' || tag === 'meta') {
+            return false;
+          }
+          if (tag === 'script') {
+            var sSrc = (el.getAttribute('src') || '').toLowerCase();
+            return sSrc.indexOf('netlify') !== -1;
+          }
+          var id = (el.id || '').toLowerCase();
+          var cls = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+          var src = (el.getAttribute('src') || '').toLowerCase();
+          var href = (el.getAttribute('href') || '').toLowerCase();
+          var txt = (el.textContent || '').toLowerCase();
+          if (
+            tag.indexOf('netlify') !== -1 ||
+            id.indexOf('netlify') !== -1 ||
+            cls.indexOf('netlify') !== -1 ||
+            src.indexOf('netlify') !== -1 ||
+            href.indexOf('netlify.com') !== -1 ||
+            txt.indexOf('powered by netlify') !== -1
+          ) {
+            return true;
+          }
+          var sRoot = el.shadowRoot || shadowMap.get(el);
+          if (sRoot) {
+            var sTxt = (sRoot.textContent || '').toLowerCase();
+            if (
+              sTxt.indexOf('powered by netlify') !== -1 ||
+              sTxt.indexOf('netlify') !== -1 ||
+              Boolean(sRoot.querySelector('a[href*="netlify.com"], iframe[src*="netlify"], [class*="netlify"], [id*="netlify"]'))
+            ) {
+              return true;
+            }
+          }
+          if (el.querySelector && el.querySelector('a[href*="netlify.com"], iframe[src*="netlify"]')) {
+            return true;
+          }
+          try {
+            var cs = window.getComputedStyle(el);
+            if (cs && cs.position === 'fixed') {
+              var rect = el.getBoundingClientRect();
+              if (
+                rect.height > 12 &&
+                rect.height <= 110 &&
+                rect.width >= 60 &&
+                rect.width <= 360 &&
+                rect.bottom >= window.innerHeight - 160
+              ) {
+                return true;
+              }
+            }
+          } catch (e) {}
+          return false;
+        }
+        function sweep() {
+          var parents = [document.documentElement, document.body];
+          for (var p = 0; p < parents.length; p++) {
+            var parent = parents[p];
+            if (!parent) continue;
+            var children = parent.children;
+            for (var i = children.length - 1; i >= 0; i--) {
+              var child = children[i];
+              if (looksLikeNetlify(child)) {
+                try {
+                  child.style.setProperty('display', 'none', 'important');
+                  child.remove();
+                } catch (e) {}
+              }
+            }
+          }
+        }
+        if (typeof MutationObserver !== 'undefined') {
+          var obs = new MutationObserver(sweep);
+          obs.observe(document.documentElement, { childList: true, subtree: true });
+        }
+        window.addEventListener('DOMContentLoaded', sweep);
+        window.addEventListener('load', function () {
+          sweep();
+          var ticks = 0;
+          var timer = setInterval(function () {
+            sweep();
+            ticks += 1;
+            if (ticks >= 20) clearInterval(timer);
+          }, 500);
+        });
+      })();
+    </script>
   </head>
   <body class="bg-[#060B16] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
     <div id="root"></div>

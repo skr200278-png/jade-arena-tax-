@@ -300,8 +300,14 @@ export function initTelegramWebApp(): () => void {
   tg.onEvent?.('contentSafeAreaChanged', onViewport);
   window.addEventListener('resize', onViewport);
   window.visualViewport?.addEventListener('resize', onViewport);
+  const t1 = window.setTimeout(onViewport, 180);
+  const t2 = window.setTimeout(onViewport, 600);
+  const t3 = window.setTimeout(onViewport, 1400);
 
   return () => {
+    window.clearTimeout(t1);
+    window.clearTimeout(t2);
+    window.clearTimeout(t3);
     tg.offEvent?.('viewportChanged', onViewport);
     tg.offEvent?.('safeAreaChanged', onViewport);
     tg.offEvent?.('contentSafeAreaChanged', onViewport);
