@@ -156,7 +156,7 @@ export async function showMonetagRewardedAd(params?: {
     const result = await Promise.race<MonetagShowResult>([
       fn(args),
       new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error('Ad timed out')), 45000)
+        window.setTimeout(() => reject(new Error('Ad timed out')), 25000)
       ),
     ]);
 

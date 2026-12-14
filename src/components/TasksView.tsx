@@ -302,10 +302,10 @@ export function TasksView({
   const [codeInputs, setCodeInputs] = useState<Record<string, string>>({});
   const [proofInputs, setProofInputs] = useState<Record<string, string>>({});
   const [visitStartedAt, setVisitStartedAt] = useState<Record<string, number>>(readStoredVisits);
-  const [adFallbackTasks, setAdFallbackTasks] = useState<Record<string, boolean>>({});
   const [nowTs, setNowTs] = useState(() => Date.now());
   const [imgFailed, setImgFailed] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyStage, setBusyStage] = useState<'ad' | 'saving' | null>(null);
   const [locallySubmitted, setLocallySubmitted] = useState<Record<string, 'claimed' | 'pending'>>({});
   const [adCooldownSec, setAdCooldownSec] = useState(() => getGlobalAdCooldownRemainingSec());
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -466,7 +466,7 @@ export function TasksView({
       return;
     }
     if (
-      busyTaskIdsRef.current.has(task.id) ||
+      busyTaskIdsRef.current.size > 0 ||
       submittedTaskIdsRef.current.has(task.id) ||
       locallySubmitted[task.id] ||
       claimedTaskIds.has(task.id)
@@ -477,6 +477,7 @@ export function TasksView({
     setErrorMsg('');
     busyTaskIdsRef.current.add(task.id);
     setBusyId(task.id);
+    setBusyStage('saving');
 
     try {
       const socialMeta = detectSocialPlatform(task);
@@ -537,17 +538,8 @@ export function TasksView({
         }
       }
 
-      // Monetize task completion via Monetag; never waive the ad just because cooldown is active
-      const strictAdTask =
-        isAdOnlyPhase ||
-        task.category === 'Sponsored' ||
-        task.verificationMethod === 'ad_count' ||
-        task.title.toLowerCase().includes('watch ad');
-
-      const needsAdForIncome =
-        !adFree &&
-        shouldMonetizeTaskClaim() &&
-        (strictAdTask || !adFallbackTasks[task.id]);
+      // Always require a fresh completed Monetag ad for task claims (never bypass on error/cooldown)
+      const needsAdForIncome = !adFree && shouldMonetizeTaskClaim();
 
       if (needsAdForIncome && isWithinAdCooldown()) {
         const rem = getGlobalAdCooldownRemainingSec();
@@ -558,6 +550,7 @@ export function TasksView({
 
       let watchedClaimAd = false;
       if (needsAdForIncome) {
+        setBusyStage('ad');
         const adRes = await showInGameRewardedAd({
           adsGramBlockId,
           monetagZoneId,
@@ -570,19 +563,15 @@ export function TasksView({
             setErrorMsg(adRes.message || 'Please wait a few seconds before watching the next ad.');
             return;
           }
-          if (adRes.reason === 'skipped' || strictAdTask) {
-            setErrorMsg(
-              adRes.message || 'Watch the full verification ad without skipping to submit.'
-            );
-            return;
-          }
-          setAdFallbackTasks((prev) => ({ ...prev, [task.id]: true }));
-          setErrorMsg('Ad unavailable on this connection. Tap Submit once more to continue.');
+          setErrorMsg(
+            adRes.message || 'Watch the full verification ad without skipping to submit.'
+          );
           return;
         }
         watchedClaimAd = adRes.provider !== 'Admin Ad-Free';
       }
 
+      setBusyStage('saving');
       await onClaimTask(task, proof, forcePending, watchedClaimAd);
       submittedTaskIdsRef.current.add(task.id);
       setLocallySubmitted((prev) => ({
@@ -606,6 +595,7 @@ export function TasksView({
     } finally {
       busyTaskIdsRef.current.delete(task.id);
       setBusyId(null);
+      setBusyStage(null);
       setAdCooldownSec(adFree ? 0 : getGlobalAdCooldownRemainingSec());
     }
   };
@@ -751,15 +741,7 @@ export function TasksView({
               task.verificationMethod === 'manual_review' ||
               (Boolean(socialMeta) && socialMeta?.platform !== 'Telegram');
             const showPhoto = Boolean(task.imageUrl && !imgFailed[task.id]);
-            const strictAdTask =
-              isAdOnlyPhase ||
-              task.category === 'Sponsored' ||
-              isAdQuest ||
-              task.title.toLowerCase().includes('watch ad');
-            const monetizedClaim =
-              !adFree &&
-              shouldMonetizeTaskClaim() &&
-              (strictAdTask || !adFallbackTasks[task.id]);
+            const monetizedClaim = !adFree && shouldMonetizeTaskClaim();
 
             return (
               <div
@@ -970,7 +952,7 @@ export function TasksView({
                       outOfWindow ||
                       isVerifyingVisit ||
                       (isAdQuest && !adQuestReady) ||
-                      busyId === task.id ||
+                      busyId !== null ||
                       (monetizedClaim && !needsVisit && adCooldownSec > 0)
                     }
                     onClick={() => handleAction(task)}
@@ -1011,7 +993,7 @@ export function TasksView({
                     ) : isAdQuest && !adQuestReady ? (
                       `${Math.min(adsWatched, adQuestTarget)}/${adQuestTarget} Ads`
                     ) : busyId === task.id ? (
-                      'Verifying...'
+                      busyStage === 'ad' ? 'Playing Ad...' : 'Claiming...'
                     ) : isVerifyingVisit ? (
                       <>
                         <Clock className="h-3.5 w-3.5 animate-spin" />

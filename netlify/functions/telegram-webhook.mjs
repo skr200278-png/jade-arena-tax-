@@ -31,7 +31,7 @@ function getEffectiveWebhookSecret(botToken) {
 
 function isPrivatePreviewHost(host) {
   const lower = String(host || '').toLowerCase().split(':')[0];
-  return lower.startsWith('ais-dev-');
+  return lower.startsWith('ais-dev-') || lower.startsWith('ais-pre-');
 }
 
 function resolveBaseHttpsUrl(headers) {

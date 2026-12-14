@@ -138,11 +138,11 @@ service cloud.firestore {
       return incoming().balance >= existing().balance &&
         (
           !('nonAdEarned' in existing())
-            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= effectiveFastStartCap())
+            ? (!('nonAdEarned' in incoming()) || incoming().nonAdEarned <= effectiveFastStartCap() || incoming().balance == existing().balance)
             : (
                 'nonAdEarned' in incoming() &&
                 incoming().nonAdEarned == existing().nonAdEarned + (incoming().balance - existing().balance) &&
-                incoming().nonAdEarned <= effectiveFastStartCap()
+                (incoming().nonAdEarned <= effectiveFastStartCap() || incoming().balance == existing().balance)
               )
         );
     }

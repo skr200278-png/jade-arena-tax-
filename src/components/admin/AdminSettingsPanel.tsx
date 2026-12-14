@@ -132,12 +132,20 @@ export function AdminSettingsPanel({
   const [publicBotUrl, setPublicBotUrl] = useState(() => {
     if (typeof window === 'undefined') return '';
     const saved = window.localStorage.getItem('jadearena_public_bot_url') || '';
-    if (saved) return saved;
+    const savedLower = saved.toLowerCase();
+    if (
+      saved &&
+      !savedLower.includes('ais-dev-') &&
+      !savedLower.includes('ais-pre-')
+    ) {
+      return saved;
+    }
     const host = window.location.hostname.toLowerCase();
     if (
       window.location.protocol === 'https:' &&
       host !== 'localhost' &&
-      !host.startsWith('ais-dev-')
+      !host.startsWith('ais-dev-') &&
+      !host.startsWith('ais-pre-')
     ) {
       return window.location.origin;
     }
@@ -157,14 +165,17 @@ export function AdminSettingsPanel({
     error?: string;
   } | null>(null);
 
+  const isPreviewHost = (urlOrHost: string) => {
+    const lower = urlOrHost.toLowerCase();
+    return lower.includes('ais-dev-') || lower.includes('ais-pre-');
+  };
+
   const isCurrentOriginPrivateDev =
-    typeof window !== 'undefined' &&
-    window.location.hostname.toLowerCase().startsWith('ais-dev-');
+    typeof window !== 'undefined' && isPreviewHost(window.location.hostname);
 
   const isBotPointingToPrivateDev = Boolean(
     diagResult &&
-      (diagResult.menuButtonUrl.toLowerCase().includes('ais-dev-') ||
-        diagResult.webhookUrl.toLowerCase().includes('ais-dev-'))
+      (isPreviewHost(diagResult.menuButtonUrl) || isPreviewHost(diagResult.webhookUrl))
   );
 
   const handleCheckIntegrations = async () => {
@@ -197,7 +208,7 @@ export function AdminSettingsPanel({
       if (
         !publicBotUrl &&
         resolvedMenuUrl.startsWith('https://') &&
-        !resolvedMenuUrl.toLowerCase().includes('ais-dev-')
+        !isPreviewHost(resolvedMenuUrl)
       ) {
         setPublicBotUrl(resolvedMenuUrl);
       }
@@ -221,8 +232,20 @@ export function AdminSettingsPanel({
     }
   };
 
+  useEffect(() => {
+    void handleCheckIntegrations();
+    // Run initial live check once when admin settings mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminUser.uid]);
+
   const handleSyncBotCommands = async () => {
     const trimmedUrl = publicBotUrl.trim();
+    if (trimmedUrl && isPreviewHost(trimmedUrl)) {
+      onToast(
+        'ais-dev / ais-pre URLs fail in Telegram. Enter your public Netlify or Published Cloud Run URL.'
+      );
+      return;
+    }
     if (trimmedUrl && typeof window !== 'undefined') {
       window.localStorage.setItem('jadearena_public_bot_url', trimmedUrl);
     }
@@ -860,16 +883,21 @@ export function AdminSettingsPanel({
             <div>
               {isBotPointingToPrivateDev ? (
                 <p>
-                  <strong className="text-amber-300">Bot Menu/Webhook points to private ais-dev preview!</strong>{' '}
-                  Telegram WebView blocks AI Studio Dev login with{' '}
-                  <span className="font-mono">Authentication Error: Bad Request</span>. Enter your public
-                  Netlify URL (or Public Shared App URL with public access enabled) below and click Activate Bot.
+                  <strong className="text-amber-300">
+                    Bot Menu/Webhook points to AI Studio preview (ais-dev / ais-pre)!
+                  </strong>{' '}
+                  Both <span className="font-mono">ais-dev-*</span> and{' '}
+                  <span className="font-mono">ais-pre-*</span> require Google login and fail inside
+                  Telegram with <span className="font-mono">Authentication Error: Bad Request</span>.
+                  Deploy to <strong>Netlify</strong> or use <strong>Publish (Cloud Run)</strong>, then
+                  paste that URL below AND in{' '}
+                  <span className="font-mono">@BotFather → Configure Mini App</span>.
                 </p>
               ) : (
                 <p>
-                  You are currently viewing from private <span className="font-mono">ais-dev</span> preview.
-                  Enter your public Netlify URL below before activating the Telegram Bot so players do not see{' '}
-                  <span className="font-mono">Authentication Error</span>.
+                  You are viewing from AI Studio preview (<span className="font-mono">ais-dev / ais-pre</span>).
+                  Enter your deployed <strong>Netlify</strong> or <strong>Published Cloud Run</strong> URL
+                  below before activating the Telegram Bot.
                 </p>
               )}
             </div>
@@ -931,7 +959,7 @@ export function AdminSettingsPanel({
                   Menu URL:{' '}
                   <span
                     className={`font-mono ${
-                      diagResult.menuButtonUrl.includes('ais-dev-')
+                      isPreviewHost(diagResult.menuButtonUrl)
                         ? 'text-rose-300'
                         : 'text-emerald-300'
                     }`}
@@ -943,7 +971,7 @@ export function AdminSettingsPanel({
                   Webhook URL:{' '}
                   <span
                     className={`font-mono ${
-                      diagResult.webhookUrl.includes('ais-dev-')
+                      isPreviewHost(diagResult.webhookUrl)
                         ? 'text-rose-300'
                         : 'text-slate-300'
                     }`}

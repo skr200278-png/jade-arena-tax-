@@ -7,6 +7,7 @@ import {
   signOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AlertTriangle, Coins, Wrench } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
@@ -35,7 +36,7 @@ import {
   setGlobalAdFree,
 } from './lib/adGuard';
 import { showInGameRewardedAd } from './lib/adsgram';
-import { auth, googleProvider } from './lib/firebase';
+import { auth, db, googleProvider } from './lib/firebase';
 import {
   getTodayAdWatchCount,
   incrementTodayAdWatchCount,
@@ -455,10 +456,33 @@ export default function App() {
           const publishedCount = await publishNewLevelUpGamesIfNeeded(user, false);
           await publishVideoQuestTasksIfNeeded(user, false);
 
-          const syncKey = `jadearena_economy_v8_min5_real600:${auth.app.options.projectId || 'default'}`;
+          const syncKey = `jadearena_economy_v9_min5_real600:${auth.app.options.projectId || 'default'}`;
           const alreadySynced =
             typeof window !== 'undefined' && window.localStorage.getItem(syncKey) === 'done';
-          if (!alreadySynced) {
+
+          let firestoreNeedsEconomySync = !alreadySynced;
+          if (!firestoreNeedsEconomySync) {
+            try {
+              const liveSettingsSnap = await getDoc(doc(db, 'system_settings', 'global'));
+              if (!liveSettingsSnap.exists()) {
+                firestoreNeedsEconomySync = true;
+              } else {
+                const liveData = liveSettingsSnap.data() as Partial<SystemSettings>;
+                if (
+                  (liveData.adRewardPoints ?? 1) < 5 ||
+                  (liveData.gamePostCapRewardPts ?? 1) < 5 ||
+                  liveData.fastStartCapPts !== 1350 ||
+                  liveData.requiredAdsForWithdrawal !== 600
+                ) {
+                  firestoreNeedsEconomySync = true;
+                }
+              }
+            } catch {
+              // Ignore check error and fall back to local syncKey
+            }
+          }
+
+          if (firestoreNeedsEconomySync) {
             const syncRes = await applyThousandAdEconomyAsAdmin(user);
             if (typeof window !== 'undefined') {
               try {

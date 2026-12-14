@@ -120,7 +120,7 @@ function isLocalHost(host: string): boolean {
 
 function isPrivatePreviewHost(host: string): boolean {
   const lower = (host || '').toLowerCase().split(':')[0];
-  return lower.startsWith('ais-dev-');
+  return lower.startsWith('ais-dev-') || lower.startsWith('ais-pre-');
 }
 
 function validatePublicAppOrigin(
@@ -146,7 +146,7 @@ function validatePublicAppOrigin(
     return {
       ok: false,
       error:
-        'Cannot bind Telegram Bot to private AI Studio Dev URL (ais-dev-*). Use your public Netlify URL or a Public Shared App URL.',
+        'AI Studio preview URLs (ais-dev-* / ais-pre-*) require Google login and show Authentication Error inside Telegram. Deploy to Netlify or Publish to Cloud Run and enter that public URL.',
     };
   }
   return { ok: true, origin: parsed.origin };
@@ -846,7 +846,7 @@ async function startServer() {
         }
       } else {
         errors.push(
-          'Enter your public HTTPS URL (e.g. https://your-site.netlify.app) so Telegram does not point to private ais-dev preview.'
+          'Enter your deployed Netlify or Published Cloud Run HTTPS URL (not ais-dev/ais-pre) before activating Menu & Webhook.'
         );
       }
 
