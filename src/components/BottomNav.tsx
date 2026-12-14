@@ -30,7 +30,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="Primary navigation"
-      className="relative z-30 w-full shrink-0 border-t border-white/[0.08] bg-[#081020]/95 pb-[var(--tg-safe-bottom,env(safe-area-inset-bottom,0px))] backdrop-blur-xl"
+      className="fixed bottom-0 left-1/2 z-40 w-full max-w-lg -translate-x-1/2 border-t border-white/[0.08] bg-[#081020]/95 pb-[max(8px,var(--tg-safe-bottom,env(safe-area-inset-bottom,0px)))] backdrop-blur-xl"
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1.5">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {

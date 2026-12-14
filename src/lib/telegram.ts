@@ -120,11 +120,23 @@ export function syncTelegramViewportVars(): void {
   const root = document.documentElement;
   if (!tg || !root) return;
 
+  const visibleHeight =
+    window.visualViewport?.height && window.visualViewport.height > 0
+      ? Math.round(window.visualViewport.height)
+      : window.innerHeight;
+
   if (typeof tg.viewportHeight === 'number' && tg.viewportHeight > 0) {
-    root.style.setProperty('--tg-viewport-height', `${tg.viewportHeight}px`);
+    const clampedH = visibleHeight > 0 ? Math.min(tg.viewportHeight, visibleHeight) : tg.viewportHeight;
+    root.style.setProperty('--tg-viewport-height', `${clampedH}px`);
+  } else if (visibleHeight > 0) {
+    root.style.setProperty('--tg-viewport-height', `${visibleHeight}px`);
   }
   if (typeof tg.viewportStableHeight === 'number' && tg.viewportStableHeight > 0) {
-    root.style.setProperty('--tg-viewport-stable-height', `${tg.viewportStableHeight}px`);
+    const clampedStable =
+      visibleHeight > 0 ? Math.min(tg.viewportStableHeight, visibleHeight) : tg.viewportStableHeight;
+    root.style.setProperty('--tg-viewport-stable-height', `${clampedStable}px`);
+  } else if (visibleHeight > 0) {
+    root.style.setProperty('--tg-viewport-stable-height', `${visibleHeight}px`);
   }
 
   const topInset =
@@ -286,11 +298,15 @@ export function initTelegramWebApp(): () => void {
   tg.onEvent?.('viewportChanged', onViewport);
   tg.onEvent?.('safeAreaChanged', onViewport);
   tg.onEvent?.('contentSafeAreaChanged', onViewport);
+  window.addEventListener('resize', onViewport);
+  window.visualViewport?.addEventListener('resize', onViewport);
 
   return () => {
     tg.offEvent?.('viewportChanged', onViewport);
     tg.offEvent?.('safeAreaChanged', onViewport);
     tg.offEvent?.('contentSafeAreaChanged', onViewport);
+    window.removeEventListener('resize', onViewport);
+    window.visualViewport?.removeEventListener('resize', onViewport);
   };
 }
 

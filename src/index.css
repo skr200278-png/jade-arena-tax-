@@ -66,3 +66,20 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Hide Netlify-injected deploy badge / preview drawer outside app root */
+netlify-drawer,
+[id*="netlify-drawer"],
+[id*="netlify-badge"],
+[class*="netlify-drawer"],
+[data-netlify-deploy-preview],
+iframe[src*="app.netlify.com"],
+body > a[href*="netlify.com"],
+body > div:not(#root) a[href*="netlify.com"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
