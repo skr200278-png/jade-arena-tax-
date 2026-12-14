@@ -34,6 +34,7 @@ import type {
   TaskItem,
   UserProfile,
 } from '../types';
+import { AdsterraSmartSpinCard } from './AdsterraSmartSpinCard';
 import { VideoBoostersCard } from './VideoBoostersCard';
 
 interface TasksViewProps {
@@ -51,8 +52,16 @@ interface TasksViewProps {
   chestCooldownSec: number;
   spinCooldownSec: number;
   busyBooster: 'chest' | 'spin' | null;
+  adsterraEnabled: boolean;
+  adsterraLinkUrl: string;
+  adsterraRewardPts: number;
+  adsterraDailyLimit: number;
+  adsterraSpinsToday: number;
+  adsterraCooldownSec: number;
+  busyAdsterra: boolean;
   onOpenChest: () => Promise<boolean>;
   onSpinWheel: (bonusXp: number) => Promise<boolean>;
+  onClaimAdsterraSpin: (bonusXp: number) => Promise<boolean>;
   onClaimTask: (
     task: TaskItem,
     proof: string,
@@ -293,8 +302,16 @@ export function TasksView({
   chestCooldownSec,
   spinCooldownSec,
   busyBooster,
+  adsterraEnabled,
+  adsterraLinkUrl,
+  adsterraRewardPts,
+  adsterraDailyLimit,
+  adsterraSpinsToday,
+  adsterraCooldownSec,
+  busyAdsterra,
   onOpenChest,
   onSpinWheel,
+  onClaimAdsterraSpin,
   onClaimTask,
   onSignIn,
 }: TasksViewProps) {
@@ -657,6 +674,22 @@ export function TasksView({
         busySource={busyBooster}
         onOpenChest={onOpenChest}
         onSpinWheel={onSpinWheel}
+        onSignIn={onSignIn}
+      />
+
+      {/* Dedicated Adsterra Smart Link Spin (Zero Monetag Ads) */}
+      <AdsterraSmartSpinCard
+        uid={profile?.uid}
+        signedIn={Boolean(profile)}
+        adFree={adFree}
+        enabled={adsterraEnabled}
+        smartLinkUrl={adsterraLinkUrl}
+        rewardPts={adsterraRewardPts}
+        dailyLimit={adsterraDailyLimit}
+        spinsToday={adsterraSpinsToday}
+        cooldownSec={adsterraCooldownSec}
+        busy={busyAdsterra}
+        onClaimSpin={onClaimAdsterraSpin}
         onSignIn={onSignIn}
       />
 

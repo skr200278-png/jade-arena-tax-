@@ -350,7 +350,7 @@ export function TowerBuilderGame({
         disabled={totalRentCollected === 0 || Boolean(watchingAd)}
         onClick={() =>
           onFinish(
-            totalRentCollected,
+            Math.max(10, totalRentCollected),
             estimatedPts,
             `Built ${tower.floorsBuilt.length} skyscraper floors and collected ${totalRentCollected} rent`
           )

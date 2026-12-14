@@ -36,6 +36,17 @@ import {
   setGlobalAdFree,
 } from './lib/adGuard';
 import { showInGameRewardedAd } from './lib/adsgram';
+import {
+  DEFAULT_ADSTERRA_DAILY_LIMIT,
+  DEFAULT_ADSTERRA_REWARD_PTS,
+  DEFAULT_ADSTERRA_SMART_LINK,
+  getAdsterraCooldownRemainingSec,
+  getTodayAdsterraSpinCount,
+  incrementTodayAdsterraSpinCount,
+  isAdsterraSlot,
+  markAdsterraSpinCompleted,
+  normalizeAdsterraSmartLinkUrl,
+} from './lib/adsterraSmartLink';
 import { auth, db, googleProvider } from './lib/firebase';
 import {
   getTodayAdWatchCount,
@@ -170,6 +181,9 @@ export default function App() {
   const [chestCooldownSec, setChestCooldownSec] = useState(0);
   const [spinCooldownSec, setSpinCooldownSec] = useState(0);
   const [busyBooster, setBusyBooster] = useState<'chest' | 'spin' | null>(null);
+  const [adsterraSpinsToday, setAdsterraSpinsToday] = useState(0);
+  const [adsterraCooldownSec, setAdsterraCooldownSec] = useState(0);
+  const [busyAdsterra, setBusyAdsterra] = useState(false);
   const [claimingDaily, setClaimingDaily] = useState(false);
   const [playedTodayByGame, setPlayedTodayByGame] = useState<Record<string, number>>({});
 
@@ -182,6 +196,7 @@ export default function App() {
   const signingInRef = useRef(false);
   const autoTgSignInAttemptedRef = useRef(false);
   const watchingAdRef = useRef(false);
+  const claimingAdsterraRef = useRef(false);
   const claimingDailyRef = useRef(false);
   const claimedDailyDateRef = useRef<string | null>(null);
   const claimingGameRef = useRef(false);
@@ -313,7 +328,8 @@ export default function App() {
     const slot = activeAds.find(
       (ad) =>
         ad.placementType !== 'banner' &&
-        !ad.providerName.toLowerCase().includes('adsgram')
+        !ad.providerName.toLowerCase().includes('adsgram') &&
+        !isAdsterraSlot(ad)
     );
     return {
       zoneId: normalizeMonetagZoneId(slot?.sdkOrSlotId),
@@ -325,6 +341,26 @@ export default function App() {
       dailyLimit: slot
         ? Math.max(1, Math.min(100, Math.round(slot.dailyUserLimit || DAILY_WATCH_AD_LIMIT)))
         : DAILY_WATCH_AD_LIMIT,
+    };
+  }, [activeAds]);
+
+  const adsterraConfig = useMemo(() => {
+    const slot = activeAds.find(
+      (ad) => ad.placementType !== 'banner' && isAdsterraSlot(ad)
+    );
+    const enabled = slot ? slot.active && slot.rewardPerView > 0 : true;
+    return {
+      enabled,
+      linkUrl: normalizeAdsterraSmartLinkUrl(
+        slot?.sdkOrSlotId || DEFAULT_ADSTERRA_SMART_LINK
+      ),
+      rewardPts:
+        slot && slot.rewardPerView > 0
+          ? Math.max(5, Math.min(20, Math.round(slot.rewardPerView)))
+          : DEFAULT_ADSTERRA_REWARD_PTS,
+      dailyLimit: slot
+        ? Math.max(1, Math.min(100, Math.round(slot.dailyUserLimit || DEFAULT_ADSTERRA_DAILY_LIMIT)))
+        : DEFAULT_ADSTERRA_DAILY_LIMIT,
     };
   }, [activeAds]);
 
@@ -343,6 +379,8 @@ export default function App() {
       setSpinCount(0);
       setChestCooldownSec(0);
       setSpinCooldownSec(0);
+      setAdsterraSpinsToday(0);
+      setAdsterraCooldownSec(0);
       return;
     }
     const today = todayDateString();
@@ -352,6 +390,8 @@ export default function App() {
     setSpinCount(getDailyBoosterCount('spin', targetUid, today));
     setChestCooldownSec(getBoosterCooldownRemainingSec('chest', targetUid));
     setSpinCooldownSec(getBoosterCooldownRemainingSec('spin', targetUid));
+    setAdsterraSpinsToday(getTodayAdsterraSpinCount(targetUid, today));
+    setAdsterraCooldownSec(getAdsterraCooldownRemainingSec(targetUid));
   }, []);
 
   useEffect(() => {
@@ -360,14 +400,22 @@ export default function App() {
 
   useEffect(() => {
     if (!profile?.uid) return;
-    if (adCooldownSec <= 0 && chestCooldownSec <= 0 && spinCooldownSec <= 0) return;
+    if (
+      adCooldownSec <= 0 &&
+      chestCooldownSec <= 0 &&
+      spinCooldownSec <= 0 &&
+      adsterraCooldownSec <= 0
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setAdCooldownSec(getWatchAdCooldownRemainingSec(profile.uid));
       setChestCooldownSec(getBoosterCooldownRemainingSec('chest', profile.uid));
       setSpinCooldownSec(getBoosterCooldownRemainingSec('spin', profile.uid));
+      setAdsterraCooldownSec(getAdsterraCooldownRemainingSec(profile.uid));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [profile?.uid, adCooldownSec, chestCooldownSec, spinCooldownSec]);
+  }, [profile?.uid, adCooldownSec, chestCooldownSec, spinCooldownSec, adsterraCooldownSec]);
 
   useEffect(() => {
     setGlobalAdFree(isAdmin);
@@ -716,30 +764,27 @@ export default function App() {
       );
       claimedDailyDateRef.current = today;
       let adBonus = 0;
+      let adBonusErr: string | null = null;
       if (watchedDailyAd && !isAdmin) {
         markAdCompleted();
         refreshAdTimers(profile.uid);
+        const adParams = {
+          user: profile,
+          rewardPoints: adRewardPts,
+          providerName: monetagConfig.providerName,
+          zoneId: monetagConfig.zoneId,
+          watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+          sourceTitle: 'Daily Check-In · Video',
+        };
         try {
-          const baseAds = profile.adsWatchedCount ?? 0;
-          const updatedSnapshot: UserProfile = {
-            ...profile,
-            balance: profile.balance + dailyAward,
-            bestStreak: profile.bestStreak + 1,
-            xp: profile.xp + 50,
-            lastDailyClaimDate: today,
-            adsWatchedCount: baseAds,
-            nonAdEarned: getUserNonAdEarned(profile, settings) + dailyAward,
-          };
-          adBonus = await claimRewardedAdBonus({
-            user: updatedSnapshot,
-            rewardPoints: adRewardPts,
-            providerName: monetagConfig.providerName,
-            zoneId: monetagConfig.zoneId,
-            watchNumber: baseAds + 1,
-            sourceTitle: 'Daily Check-In · Video',
-          });
+          adBonus = await claimRewardedAdBonus(adParams);
         } catch {
-          // Non-fatal if concurrent update occurred
+          await new Promise((r) => window.setTimeout(r, 250));
+          try {
+            adBonus = await claimRewardedAdBonus(adParams);
+          } catch (err) {
+            adBonusErr = err instanceof Error ? err.message : 'Video bonus failed to sync';
+          }
         }
       }
 
@@ -747,12 +792,14 @@ export default function App() {
       if (totalAward > 0) {
         triggerCelebration(
           totalAward,
-          watchedDailyAd
+          watchedDailyAd && adBonus > 0
             ? 'Daily Check-In + Video Claimed'
             : adUnavailableFallback
               ? 'Daily Check-In Claimed (Ad unavailable · +0 Video)'
               : 'Daily Check-In Claimed'
         );
+      } else if (adBonusErr) {
+        showRewardToast(`Check-In saved, but ad bonus failed: ${adBonusErr}`);
       } else {
         showRewardToast('Daily Check-In streak updated (+0 Fast-Start cap reached)');
       }
@@ -927,33 +974,118 @@ export default function App() {
     }
   };
 
+  // Dedicated Adsterra Smart Link Spin — strictly isolated from Monetag SDK/slots
+  const handleClaimAdsterraSpin = async (bonusXp = 25): Promise<boolean> => {
+    if (isAdmin) {
+      showRewardToast('Admin account is 100% ad-free.');
+      return false;
+    }
+    const activeUser = latestProfileRef.current || profile;
+    if (!activeUser) {
+      await handleSignIn();
+      return false;
+    }
+    if (activeUser.status === 'suspended') {
+      showRewardToast('Your account is currently suspended.');
+      return false;
+    }
+    if (settings.maintenanceMode) {
+      showRewardToast(settings.maintenanceMessage);
+      return false;
+    }
+    if (!adsterraConfig.enabled) {
+      showRewardToast('Adsterra Smart Spin is currently paused by Admin.');
+      return false;
+    }
+
+    const today = todayDateString();
+    const usedToday = getTodayAdsterraSpinCount(activeUser.uid, today);
+    if (usedToday >= adsterraConfig.dailyLimit) {
+      showRewardToast(
+        `Adsterra Smart Spin daily limit reached (${usedToday}/${adsterraConfig.dailyLimit}).`
+      );
+      return false;
+    }
+
+    const cooldown = getAdsterraCooldownRemainingSec(activeUser.uid);
+    if (cooldown > 0) {
+      refreshAdTimers(activeUser.uid);
+      showRewardToast(`Please wait ${cooldown}s before your next Adsterra spin.`);
+      return false;
+    }
+
+    if (claimingAdsterraRef.current) return false;
+    claimingAdsterraRef.current = true;
+    setBusyAdsterra(true);
+
+    try {
+      const nextWatchIdx = (activeUser.adsWatchedCount ?? 0) + 1;
+      const nextSpinCount = usedToday + 1;
+      const awarded = await claimRewardedAdBonus({
+        user: activeUser,
+        rewardPoints: adsterraConfig.rewardPts,
+        xpBonus: bonusXp,
+        providerName: 'Adsterra Smart Link',
+        zoneId: 'smart_link',
+        watchNumber: nextSpinCount,
+        sourceTitle: `Adsterra Smart Spin (+${bonusXp} XP)`,
+      });
+      incrementTodayAdsterraSpinCount(activeUser.uid, today);
+      markAdsterraSpinCompleted(activeUser.uid);
+      refreshAdTimers(activeUser.uid);
+      triggerCelebration(
+        awarded,
+        `Adsterra Spin #${nextWatchIdx} (+${bonusXp} XP)`
+      );
+      return true;
+    } catch (err) {
+      showRewardToast(
+        err instanceof Error ? err.message : 'Unable to credit Adsterra Smart Spin'
+      );
+      return false;
+    } finally {
+      claimingAdsterraRef.current = false;
+      setBusyAdsterra(false);
+    }
+  };
+
   const handleRecordInGameAdWatched = useCallback(
     async (providerName: string, sourceTitle: string) => {
       const current = latestProfileRef.current;
       if (!current || isAdmin) return;
+      const nextIdx = (current.adsWatchedCount ?? 0) + 1;
+      const adParams = {
+        user: current,
+        rewardPoints: adRewardPts,
+        providerName,
+        zoneId: monetagConfig.zoneId,
+        watchNumber: nextIdx,
+        sourceTitle: `${sourceTitle.slice(0, 50)} · Video`,
+      };
       try {
         markAdCompleted();
         refreshAdTimers(current.uid);
-        const nextIdx = (current.adsWatchedCount ?? 0) + 1;
-        const awarded = await claimRewardedAdBonus({
-          user: current,
-          rewardPoints: adRewardPts,
-          providerName,
-          zoneId: monetagConfig.zoneId,
-          watchNumber: nextIdx,
-          sourceTitle: `${sourceTitle.slice(0, 50)} · Video`,
-        });
+        let awarded = 0;
+        try {
+          awarded = await claimRewardedAdBonus(adParams);
+        } catch {
+          await new Promise((r) => window.setTimeout(r, 250));
+          awarded = await claimRewardedAdBonus(adParams);
+        }
+        const latest = latestProfileRef.current || current;
         latestProfileRef.current = {
-          ...current,
-          balance: current.balance + awarded,
-          adsWatchedCount: nextIdx,
-          xp: current.xp + 15,
+          ...latest,
+          balance: latest.balance + awarded,
+          adsWatchedCount: (latest.adsWatchedCount ?? 0) + 1,
+          xp: latest.xp + 15,
         };
-      } catch {
-        // Non-fatal if user hit concurrent write
+      } catch (err) {
+        showRewardToast(
+          err instanceof Error ? `Booster ad bonus sync error: ${err.message}` : 'Booster ad bonus failed to sync'
+        );
       }
     },
-    [isAdmin, adRewardPts, monetagConfig.zoneId, refreshAdTimers]
+    [isAdmin, adRewardPts, monetagConfig.zoneId, refreshAdTimers, showRewardToast]
   );
 
   const handlePlayGame = async (game: GameItem) => {
@@ -995,7 +1127,8 @@ export default function App() {
   ) => {
     if (claimingGameRef.current) return;
     const sessionId = activeSessionId;
-    if (!profile || !sessionId || claimedSessionIdsRef.current.has(sessionId)) {
+    const activeUser = latestProfileRef.current || profile;
+    if (!activeUser || !sessionId || claimedSessionIdsRef.current.has(sessionId)) {
       setActiveGame(null);
       setActiveSessionId(null);
       setPreviewGame(null);
@@ -1005,7 +1138,7 @@ export default function App() {
     claimingGameRef.current = true;
     try {
       const awarded = await completeGameAndAward({
-        user: profile,
+        user: activeUser,
         game,
         sessionId,
         rawScore,
@@ -1013,43 +1146,44 @@ export default function App() {
         settings,
       });
       claimedSessionIdsRef.current.add(sessionId);
-      setActiveGame(null);
-      setActiveSessionId(null);
 
       let adBonus = 0;
+      let adBonusErr: string | null = null;
       if (watchedClaimAd && !isAdmin) {
-        markWatchAdCompleted(profile.uid);
-        refreshAdTimers(profile.uid);
+        markWatchAdCompleted(activeUser.uid);
+        refreshAdTimers(activeUser.uid);
+        const meetsMin = rawScore >= game.minScore;
+        const claimAdReward = meetsMin
+          ? Math.max(adRewardPts, postCapGamePts - awarded)
+          : adRewardPts;
+        const adParams = {
+          user: activeUser,
+          rewardPoints: claimAdReward,
+          providerName: monetagConfig.providerName,
+          zoneId: monetagConfig.zoneId,
+          watchNumber: (activeUser.adsWatchedCount ?? 0) + 1,
+          sourceTitle: `${game.title.slice(0, 50)} · Claim Ad`,
+        };
         try {
-          const baseAds = profile.adsWatchedCount ?? 0;
-          const meetsMin = rawScore >= game.minScore;
-          const claimAdReward = meetsMin
-            ? Math.max(adRewardPts, postCapGamePts - awarded)
-            : adRewardPts;
-          const updatedUserSnapshot: UserProfile = {
-            ...profile,
-            balance: profile.balance + awarded,
-            adsWatchedCount: baseAds,
-            nonAdEarned: getUserNonAdEarned(profile, settings) + awarded,
-          };
-          adBonus = await claimRewardedAdBonus({
-            user: updatedUserSnapshot,
-            rewardPoints: claimAdReward,
-            providerName: monetagConfig.providerName,
-            zoneId: monetagConfig.zoneId,
-            watchNumber: baseAds + 1,
-            sourceTitle: `${game.title.slice(0, 50)} · Claim Ad`,
-          });
+          adBonus = await claimRewardedAdBonus(adParams);
         } catch {
-          // Non-fatal if user hit concurrent write
+          await new Promise((r) => window.setTimeout(r, 250));
+          try {
+            adBonus = await claimRewardedAdBonus(adParams);
+          } catch (err) {
+            adBonusErr = err instanceof Error ? err.message : 'Unable to credit ad reward';
+          }
         }
       }
+
+      setActiveGame(null);
+      setActiveSessionId(null);
 
       setPlayedTodayByGame((prev) => ({
         ...prev,
         [game.id]: (prev[game.id] || 0) + 1,
       }));
-      void fetchTodayGamePlayCounts(profile.uid).then((counts) => {
+      void fetchTodayGamePlayCounts(activeUser.uid).then((counts) => {
         setPlayedTodayByGame(counts);
       });
       const totalAdded = awarded + adBonus;
@@ -1060,7 +1194,14 @@ export default function App() {
             ? `${game.title} + Claim Video`
             : `${game.title} Reward Added`
         );
-      } else if (getUserNonAdEarned(profile, settings) >= fastStartCap) {
+        if (adBonusErr) {
+          window.setTimeout(() => {
+            showRewardToast(`Claim ad bonus delayed: ${adBonusErr}`);
+          }, 2900);
+        }
+      } else if (adBonusErr) {
+        showRewardToast(`Claim ad failed to credit: ${adBonusErr}`);
+      } else if (getUserNonAdEarned(activeUser, settings) >= fastStartCap) {
         showRewardToast(
           `Fast-Start ${fastStartCap.toLocaleString()} PTS cap reached — watch Monetag Claim Ads for min +${postCapGamePts} PTS on games!`
         );
@@ -1068,7 +1209,9 @@ export default function App() {
         showRewardToast(`${game.title} round completed`);
       }
     } catch (err) {
-      showRewardToast(err instanceof Error ? err.message : 'Unable to save score');
+      const msg = err instanceof Error ? err.message : 'Unable to save score';
+      showRewardToast(msg);
+      throw err instanceof Error ? err : new Error(msg);
     } finally {
       claimingGameRef.current = false;
     }
@@ -1090,29 +1233,27 @@ export default function App() {
     }
     const res = await claimTaskReward(profile, task, proof, forcePending, settings);
     let adBonus = 0;
+    let adBonusErr: string | null = null;
     if (watchedClaimAd && !isAdmin) {
       markAdCompleted();
       refreshAdTimers(profile.uid);
+      const adParams = {
+        user: profile,
+        rewardPoints: adRewardPts,
+        providerName: monetagConfig.providerName,
+        zoneId: monetagConfig.zoneId,
+        watchNumber: (profile.adsWatchedCount ?? 0) + 1,
+        sourceTitle: `${task.title.slice(0, 48)} · Video`,
+      };
       try {
-        const baseAds = profile.adsWatchedCount ?? 0;
-        const updatedSnapshot: UserProfile = {
-          ...profile,
-          balance: profile.balance + (res.status === 'claimed' ? res.award : 0),
-          xp: profile.xp + (res.status === 'claimed' ? 75 : 0),
-          adsWatchedCount: baseAds,
-          nonAdEarned:
-            getUserNonAdEarned(profile, settings) + (res.status === 'claimed' ? res.award : 0),
-        };
-        adBonus = await claimRewardedAdBonus({
-          user: updatedSnapshot,
-          rewardPoints: adRewardPts,
-          providerName: monetagConfig.providerName,
-          zoneId: monetagConfig.zoneId,
-          watchNumber: baseAds + 1,
-          sourceTitle: `${task.title.slice(0, 48)} · Video`,
-        });
+        adBonus = await claimRewardedAdBonus(adParams);
       } catch {
-        // Do not block task claim if extra video ledger fails
+        await new Promise((r) => window.setTimeout(r, 250));
+        try {
+          adBonus = await claimRewardedAdBonus(adParams);
+        } catch (err) {
+          adBonusErr = err instanceof Error ? err.message : 'Unable to credit ad bonus';
+        }
       }
     }
 
@@ -1121,10 +1262,17 @@ export default function App() {
       showRewardToast(
         adBonus > 0
           ? `Proof submitted for "${task.title}" (+1 Video & +${adBonus} PTS credited)`
-          : `Proof submitted for "${task.title}" — waiting for Admin approval`
+          : adBonusErr
+            ? `Proof submitted, but ad bonus failed: ${adBonusErr}`
+            : `Proof submitted for "${task.title}" — waiting for Admin approval`
       );
     } else {
       triggerCelebration(res.award + adBonus, `${task.title} Claimed`);
+      if (adBonusErr) {
+        window.setTimeout(() => {
+          showRewardToast(`Task ad bonus sync error: ${adBonusErr}`);
+        }, 2900);
+      }
     }
   };
 
@@ -1219,31 +1367,30 @@ export default function App() {
       if (watchedRefAd && !isAdmin) {
         markAdCompleted();
         refreshAdTimers(profile.uid);
+        const adParams = {
+          user: profile,
+          rewardPoints: adRewardPts,
+          providerName: monetagConfig.providerName,
+          zoneId: monetagConfig.zoneId,
+          watchNumber: myAds + 1,
+          sourceTitle: `Referral · ${referral.referredHandle || 'Friend'} Video`,
+        };
         try {
-          const baseAds = myAds;
-          const updatedSnapshot: UserProfile = {
-            ...profile,
-            balance: profile.balance + award,
-            referralsCount: profile.referralsCount + 1,
-            referralEarnings: profile.referralEarnings + award,
-            adsWatchedCount: baseAds,
-            nonAdEarned: getUserNonAdEarned(profile, settings) + award,
-          };
-          adBonus = await claimRewardedAdBonus({
-            user: updatedSnapshot,
-            rewardPoints: adRewardPts,
-            providerName: monetagConfig.providerName,
-            zoneId: monetagConfig.zoneId,
-            watchNumber: baseAds + 1,
-            sourceTitle: `Referral · ${referral.referredHandle || 'Friend'} Video`,
-          });
+          adBonus = await claimRewardedAdBonus(adParams);
         } catch {
-          // Non-fatal if concurrent update occurred
+          await new Promise((r) => window.setTimeout(r, 250));
+          try {
+            adBonus = await claimRewardedAdBonus(adParams);
+          } catch (err) {
+            showRewardToast(
+              err instanceof Error ? `Referral ad bonus sync error: ${err.message}` : 'Referral ad bonus failed to sync'
+            );
+          }
         }
       }
       triggerCelebration(
         award + adBonus,
-        watchedRefAd ? 'Referral + Video Claimed' : 'Referral Bonus Claimed'
+        watchedRefAd && adBonus > 0 ? 'Referral + Video Claimed' : 'Referral Bonus Claimed'
       );
     } catch (err) {
       showRewardToast(err instanceof Error ? err.message : 'Unable to claim referral');
@@ -1419,6 +1566,13 @@ export default function App() {
                       chestCooldownSec={chestCooldownSec}
                       spinCooldownSec={spinCooldownSec}
                       busyBooster={busyBooster}
+                      adsterraEnabled={adsterraConfig.enabled}
+                      adsterraLinkUrl={adsterraConfig.linkUrl}
+                      adsterraRewardPts={adsterraConfig.rewardPts}
+                      adsterraDailyLimit={adsterraConfig.dailyLimit}
+                      adsterraSpinsToday={adsterraSpinsToday}
+                      adsterraCooldownSec={adsterraCooldownSec}
+                      busyAdsterra={busyAdsterra}
                       adFree={isAdmin}
                       copiedReferral={copiedReferral}
                       customMatchesCount={customMatches.length}
@@ -1435,6 +1589,7 @@ export default function App() {
                       onWatchAd={() => void handleWatchRewardedAd()}
                       onOpenChest={() => handleTriggerVideoBooster('chest', 45)}
                       onSpinWheel={(xp) => handleTriggerVideoBooster('spin', xp)}
+                      onClaimAdsterraSpin={(xp) => handleClaimAdsterraSpin(xp)}
                       onSignIn={() => void handleSignIn()}
                     />
                   )}
@@ -1455,8 +1610,16 @@ export default function App() {
                       chestCooldownSec={chestCooldownSec}
                       spinCooldownSec={spinCooldownSec}
                       busyBooster={busyBooster}
+                      adsterraEnabled={adsterraConfig.enabled}
+                      adsterraLinkUrl={adsterraConfig.linkUrl}
+                      adsterraRewardPts={adsterraConfig.rewardPts}
+                      adsterraDailyLimit={adsterraConfig.dailyLimit}
+                      adsterraSpinsToday={adsterraSpinsToday}
+                      adsterraCooldownSec={adsterraCooldownSec}
+                      busyAdsterra={busyAdsterra}
                       onOpenChest={() => handleTriggerVideoBooster('chest', 45)}
                       onSpinWheel={(xp) => handleTriggerVideoBooster('spin', xp)}
+                      onClaimAdsterraSpin={(xp) => handleClaimAdsterraSpin(xp)}
                       onClaimTask={handleClaimTask}
                       onSignIn={() => void handleSignIn()}
                     />

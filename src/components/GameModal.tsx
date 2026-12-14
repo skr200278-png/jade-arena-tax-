@@ -190,18 +190,26 @@ export function GameModal({
             setAdStatusNote(adResult.message || 'Watch the full ad to claim your coins.');
             return;
           }
-          if (nonAdCapReached) {
-            setAdStatusNote('Ad unavailable right now. Check connection/ad-blocker and tap Retry to watch & claim.');
+          if (nonAdCapReached || earnedPoints <= 0) {
+            setAdStatusNote(
+              `Ad unavailable right now. Check connection/ad-blocker and tap to retry watching for +${claimAdDisplayPts} PTS.`
+            );
             return;
           }
           setFallbackReady(true);
-          setAdStatusNote('Ad unavailable on this connection. Tap Claim below to collect.');
+          setAdStatusNote('Ad unavailable on this connection. Tap Claim below to collect your round bonus.');
           return;
         }
         watchedClaimAd = true;
       }
-      roundClaimedRef.current = true;
       await onClaimReward(game, rawScore, earnedPoints, watchedClaimAd);
+      roundClaimedRef.current = true;
+    } catch (err) {
+      setAdStatusNote(
+        err instanceof Error
+          ? err.message
+          : 'Unable to credit coins right now. Please tap Claim to retry.'
+      );
     } finally {
       claimingRef.current = false;
       setClaiming(false);
@@ -787,7 +795,8 @@ function VaultCrackerGame({
     if (stageIdx >= 3) {
       doneRef.current = true;
       const pts = Math.min(maxRewardLimit, Math.round((nextHits / 3) * rewardPoints));
-      onFinish(nextHits, pts, `Locked ${nextHits} of 3 cipher rings`);
+      const normScore = nextHits > 0 ? Math.round((nextHits / 3) * 100) : 0;
+      onFinish(normScore, pts, `Locked ${nextHits} of 3 cipher rings`);
       return;
     }
     setHits(nextHits);
@@ -858,7 +867,8 @@ function AegisMinesGame({
       playSound('miss', soundEnabled);
       setBusted(true);
       timerRef.current = window.setTimeout(() => {
-        onFinish(safeCount, 40, `Hit a mine after ${safeCount} emerald gems`);
+        const normScore = safeCount > 0 ? Math.max(10, Math.round((safeCount / 13) * 100)) : 0;
+        onFinish(normScore, 40, `Hit a mine after ${safeCount} emerald gems`);
       }, 650);
       return;
     }
@@ -868,7 +878,7 @@ function AegisMinesGame({
     setRevealed(next);
     if (next.size >= 13) {
       setBusted(true);
-      onFinish(13, maxRewardLimit, 'Cleared the entire Emerald Vault!');
+      onFinish(100, maxRewardLimit, 'Cleared the entire Emerald Vault!');
     }
   };
 
@@ -907,7 +917,13 @@ function AegisMinesGame({
       <button
         type="button"
         disabled={safeCount === 0 || busted}
-        onClick={() => onFinish(safeCount, currentPts, `Cashed out ${safeCount} gems safely`)}
+        onClick={() =>
+          onFinish(
+            Math.max(10, Math.round((safeCount / 13) * 100)),
+            currentPts,
+            `Cashed out ${safeCount} gems safely`
+          )
+        }
         className="flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 font-display text-base font-bold text-slate-950 disabled:opacity-40"
       >
         {safeCount === 0 ? 'Uncover a Gem First' : `Cash Out +${currentPts} PTS`}
@@ -967,7 +983,7 @@ function RuneMatchGame({
         if (nextMatched.size === 12) {
           const bonus = Math.min(maxRewardLimit, Math.max(rewardPoints, 320 - nextMoves * 10));
           timerRef.current = window.setTimeout(() => {
-            onFinish(6, bonus, `Matched all 6 rune pairs in ${nextMoves} moves`);
+            onFinish(100, bonus, `Matched all 6 rune pairs in ${nextMoves} moves`);
           }, 350);
         }
       } else {

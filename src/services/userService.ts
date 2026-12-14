@@ -118,6 +118,18 @@ export function todayDateString(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+async function fetchFreshUserProfile(fallback: UserProfile): Promise<UserProfile> {
+  try {
+    const snap = await getDoc(doc(db, 'users', fallback.uid));
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+  } catch {
+    // Fallback to provided snapshot if offline or read temporarily unavailable
+  }
+  return fallback;
+}
+
 export interface TelegramProfileSeed {
   id?: number;
   firstName?: string;
@@ -533,7 +545,8 @@ export async function completeGameAndAward(params: {
   settings?: SystemSettings;
 }): Promise<number> {
   const { user, game, sessionId, rawScore, pointsCandidate, settings } = params;
-  if (user.status === 'suspended') {
+  const freshUser = await fetchFreshUserProfile(user);
+  if (freshUser.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
 
@@ -541,14 +554,14 @@ export async function completeGameAndAward(params: {
   const rawReward = meetsMinimum
     ? Math.max(0, Math.min(game.maxRewardLimit, Math.min(1000, Math.round(pointsCandidate))))
     : 0;
-  const boundedReward = clampNonAdAward(user, rawReward, settings);
-  const nextNonAdEarned = getUserNonAdEarned(user, settings) + boundedReward;
+  const boundedReward = clampNonAdAward(freshUser, rawReward, settings);
+  const nextNonAdEarned = getUserNonAdEarned(freshUser, settings) + boundedReward;
 
   const scoreId = makeId('score');
   const ledgerId = makeId('led');
-  const newBalance = user.balance + boundedReward;
+  const newBalance = freshUser.balance + boundedReward;
   const xpGain = boundedReward > 0 ? Math.max(15, Math.min(500, Math.round(boundedReward / 2))) : 15;
-  const newXp = user.xp + xpGain;
+  const newXp = freshUser.xp + xpGain;
   const nextLevel = 1 + Math.floor(newXp / 500);
   const rankTitle =
     nextLevel >= 15
@@ -568,7 +581,7 @@ export async function completeGameAndAward(params: {
     batch.set(doc(db, 'game_scores', scoreId), {
       id: scoreId,
       sessionId,
-      userId: user.uid,
+      userId: freshUser.uid,
       gameId: game.id,
       gameTitle: game.title.slice(0, 80),
       score: Math.max(0, Math.round(rawScore)),
@@ -582,33 +595,33 @@ export async function completeGameAndAward(params: {
     if (boundedReward > 0) {
       batch.set(doc(db, 'point_ledger', ledgerId), {
         id: ledgerId,
-        userId: user.uid,
-        userHandle: user.handle,
+        userId: freshUser.uid,
+        userHandle: freshUser.handle,
         type: 'game',
         amount: boundedReward,
         balanceAfter: newBalance,
         title: `${game.title.slice(0, 80)} Reward`,
         subtitle: `Score ${Math.round(rawScore)} · ${game.category}`,
         referenceId: scoreId,
-        actorId: user.uid,
+        actorId: freshUser.uid,
         createdAt: serverTimestamp(),
       });
-      batch.update(doc(db, 'users', user.uid), {
+      batch.update(doc(db, 'users', freshUser.uid), {
         balance: newBalance,
         xp: newXp,
         level: nextLevel,
         rankTitle,
-        gamesPlayed: user.gamesPlayed + 1,
+        gamesPlayed: freshUser.gamesPlayed + 1,
         nonAdEarned: nextNonAdEarned,
         lastLedgerId: ledgerId,
         updatedAt: serverTimestamp(),
       });
     } else {
-      batch.update(doc(db, 'users', user.uid), {
+      batch.update(doc(db, 'users', freshUser.uid), {
         xp: newXp,
         level: nextLevel,
         rankTitle,
-        gamesPlayed: user.gamesPlayed + 1,
+        gamesPlayed: freshUser.gamesPlayed + 1,
         updatedAt: serverTimestamp(),
       });
     }
@@ -624,47 +637,48 @@ export async function claimDailyCheckin(
   settings: SystemSettings,
   allowZeroOnCap = false
 ): Promise<number> {
-  if (user.status === 'suspended') {
+  const freshUser = await fetchFreshUserProfile(user);
+  if (freshUser.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
   const today = todayDateString();
-  if (user.lastDailyClaimDate === today) {
+  if (freshUser.lastDailyClaimDate === today) {
     throw new Error('Daily reward already claimed today.');
   }
 
-  const nextStreak = (user.bestStreak % 7) + 1;
+  const nextStreak = (freshUser.bestStreak % 7) + 1;
   const step = settings.dailyCheckinStep ?? 10;
   const rawReward = Math.min(1000, settings.dailyCheckinBase + (nextStreak - 1) * step);
   const fastCap = getFastStartCap(settings);
-  const reward = clampNonAdAward(user, rawReward, settings);
+  const reward = clampNonAdAward(freshUser, rawReward, settings);
   if (reward <= 0 && !allowZeroOnCap) {
     throw new Error(
       `Fast-Start bonus cap (${fastCap.toLocaleString()} PTS) reached! Earn the rest by watching completed video ads.`
     );
   }
-  const nextNonAdEarned = getUserNonAdEarned(user, settings) + reward;
+  const nextNonAdEarned = getUserNonAdEarned(freshUser, settings) + reward;
   const ledgerId = makeId('led');
-  const newBalance = user.balance + reward;
+  const newBalance = freshUser.balance + reward;
 
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'point_ledger', ledgerId), {
       id: ledgerId,
-      userId: user.uid,
-      userHandle: user.handle,
+      userId: freshUser.uid,
+      userHandle: freshUser.handle,
       type: 'daily',
       amount: reward,
       balanceAfter: newBalance,
       title: `Day ${nextStreak} Check-In Bonus`,
       subtitle: 'Daily streak reward',
       referenceId: today,
-      actorId: user.uid,
+      actorId: freshUser.uid,
       createdAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', user.uid), {
+    batch.update(doc(db, 'users', freshUser.uid), {
       balance: newBalance,
-      bestStreak: user.bestStreak + 1,
-      xp: user.xp + 50,
+      bestStreak: freshUser.bestStreak + 1,
+      xp: freshUser.xp + 50,
       lastDailyClaimDate: today,
       nonAdEarned: nextNonAdEarned,
       lastLedgerId: ledgerId,
@@ -684,7 +698,8 @@ export async function claimTaskReward(
   forcePending = false,
   settings?: SystemSettings
 ): Promise<{ status: 'claimed' | 'pending'; award: number }> {
-  if (user.status === 'suspended') {
+  const freshUser = await fetchFreshUserProfile(user);
+  if (freshUser.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
   if (!task.active) throw new Error('This task is no longer active.');
@@ -708,13 +723,13 @@ export async function claimTaskReward(
   }
   if (task.verificationMethod === 'play_count') {
     const requiredPlays = Number(task.verificationTarget || '1');
-    if (user.gamesPlayed < requiredPlays) {
+    if (freshUser.gamesPlayed < requiredPlays) {
       throw new Error(`Play at least ${requiredPlays} game(s) to claim this task.`);
     }
   }
   if (task.verificationMethod === 'ad_count') {
     const requiredAds = Number(task.verificationTarget || '1');
-    const watched = user.adsWatchedCount ?? 0;
+    const watched = freshUser.adsWatchedCount ?? 0;
     if (watched < requiredAds) {
       throw new Error(
         `Watch ${requiredAds} full video ads to unlock (${watched}/${requiredAds} watched).`
@@ -723,16 +738,16 @@ export async function claimTaskReward(
   }
 
   const requiresReview = task.verificationMethod === 'manual_review' || forcePending;
-  const claimId = `${task.id}_${user.uid}`;
+  const claimId = `${task.id}_${freshUser.uid}`;
   const rawAward = Math.min(1000, task.rewardPoints);
-  const award = clampNonAdAward(user, rawAward, settings);
-  const nextNonAdEarned = getUserNonAdEarned(user, settings) + award;
+  const award = clampNonAdAward(freshUser, rawAward, settings);
+  const nextNonAdEarned = getUserNonAdEarned(freshUser, settings) + award;
 
   try {
     const existingClaimSnap = await getDocs(
       query(
         collection(db, 'task_claims'),
-        where('userId', '==', user.uid),
+        where('userId', '==', freshUser.uid),
         where('taskId', '==', task.id),
         limit(1)
       )
@@ -752,8 +767,8 @@ export async function claimTaskReward(
       await setDoc(doc(db, 'task_claims', claimId), {
         id: claimId,
         taskId: task.id,
-        userId: user.uid,
-        userHandle: user.handle.slice(0, 40),
+        userId: freshUser.uid,
+        userHandle: freshUser.handle.slice(0, 40),
         taskTitle: task.title.slice(0, 100),
         rewardPoints: rawAward,
         verificationProof: verificationProof.slice(0, 240),
@@ -767,8 +782,8 @@ export async function claimTaskReward(
     batch.set(doc(db, 'task_claims', claimId), {
       id: claimId,
       taskId: task.id,
-      userId: user.uid,
-      userHandle: user.handle.slice(0, 40),
+      userId: freshUser.uid,
+      userHandle: freshUser.handle.slice(0, 40),
       taskTitle: task.title.slice(0, 100),
       rewardPoints: rawAward,
       verificationProof: verificationProof.slice(0, 240),
@@ -780,23 +795,23 @@ export async function claimTaskReward(
       updatedAt: serverTimestamp(),
     });
     const ledgerId = makeId('led');
-    const newBalance = user.balance + award;
+    const newBalance = freshUser.balance + award;
     batch.set(doc(db, 'point_ledger', ledgerId), {
       id: ledgerId,
-      userId: user.uid,
-      userHandle: user.handle,
+      userId: freshUser.uid,
+      userHandle: freshUser.handle,
       type: 'task',
       amount: award,
       balanceAfter: newBalance,
       title: task.title.slice(0, 120),
       subtitle: `${task.category} quest claimed`,
       referenceId: claimId,
-      actorId: user.uid,
+      actorId: freshUser.uid,
       createdAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', user.uid), {
+    batch.update(doc(db, 'users', freshUser.uid), {
       balance: newBalance,
-      xp: user.xp + 75,
+      xp: freshUser.xp + 75,
       nonAdEarned: nextNonAdEarned,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
@@ -817,7 +832,8 @@ export async function claimReferralBonus(
   settings?: SystemSettings,
   allowZeroOnCap = false
 ): Promise<number> {
-  if (user.status === 'suspended') {
+  const freshUser = await fetchFreshUserProfile(user);
+  if (freshUser.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
   if (referral.status === 'pending') {
@@ -825,10 +841,10 @@ export async function claimReferralBonus(
       `Your friend must watch at least ${REFERRAL_UNLOCK_ADS} full video ads to unlock this referral.`
     );
   }
-  if (referral.status !== 'qualified' || referral.referrerUid !== user.uid) {
+  if (referral.status !== 'qualified' || referral.referrerUid !== freshUser.uid) {
     throw new Error('Referral is not eligible for payout.');
   }
-  const myAds = user.adsWatchedCount ?? 0;
+  const myAds = freshUser.adsWatchedCount ?? 0;
   if (myAds < REFERRER_MIN_ADS) {
     throw new Error(
       `Watch at least ${REFERRER_MIN_ADS} full video ads yourself (${myAds}/${REFERRER_MIN_ADS}) to claim referral bonuses.`
@@ -851,9 +867,9 @@ export async function claimReferralBonus(
 
   const maxRefs = getMaxPaidReferrals(settings);
   const fastCap = getFastStartCap(settings);
-  const withinReferralCap = (user.referralsCount ?? 0) < maxRefs;
+  const withinReferralCap = (freshUser.referralsCount ?? 0) < maxRefs;
   const rawAward = withinReferralCap ? Math.min(1000, referral.bonusPoints) : 0;
-  const award = clampNonAdAward(user, rawAward, settings);
+  const award = clampNonAdAward(freshUser, rawAward, settings);
   if (award <= 0 && !allowZeroOnCap) {
     throw new Error(
       withinReferralCap
@@ -861,30 +877,30 @@ export async function claimReferralBonus(
         : `Paid referral cap (${maxRefs}/${maxRefs}) reached! Complete video ads to earn toward cashout.`
     );
   }
-  const nextNonAdEarned = getUserNonAdEarned(user, settings) + award;
+  const nextNonAdEarned = getUserNonAdEarned(freshUser, settings) + award;
   const ledgerId = makeId('led');
-  const newBalance = user.balance + award;
+  const newBalance = freshUser.balance + award;
 
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'referrals', referral.id), { status: 'credited' });
     batch.set(doc(db, 'point_ledger', ledgerId), {
       id: ledgerId,
-      userId: user.uid,
-      userHandle: user.handle,
+      userId: freshUser.uid,
+      userHandle: freshUser.handle,
       type: 'referral',
       amount: award,
       balanceAfter: newBalance,
       title: `Referral Bonus · ${referral.referredHandle || 'Friend'}`,
       subtitle: `Code ${referral.referrerCode}`,
       referenceId: referral.id,
-      actorId: user.uid,
+      actorId: freshUser.uid,
       createdAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', user.uid), {
+    batch.update(doc(db, 'users', freshUser.uid), {
       balance: newBalance,
-      referralsCount: user.referralsCount + 1,
-      referralEarnings: user.referralEarnings + award,
+      referralsCount: freshUser.referralsCount + 1,
+      referralEarnings: freshUser.referralEarnings + award,
       nonAdEarned: nextNonAdEarned,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
@@ -998,7 +1014,8 @@ export async function claimRewardedAdBonus(params: {
   sourceTitle?: string;
 }): Promise<number> {
   const { user, rewardPoints = AD_REWARD_POINTS, xpBonus = 15, providerName, zoneId, watchNumber, sourceTitle } = params;
-  if (user.status === 'suspended') {
+  const freshUser = await fetchFreshUserProfile(user);
+  if (freshUser.status === 'suspended') {
     throw new Error('Your account is currently suspended.');
   }
 
@@ -1007,14 +1024,14 @@ export async function claimRewardedAdBonus(params: {
   const boundedXp = Math.max(15, Math.min(100, Math.round(xpBonus || 15)));
   const today = todayDateString();
   const ledgerId = makeId('led');
-  const newBalance = user.balance + boundedReward;
-  const nextAdsWatched = (user.adsWatchedCount ?? 0) + 1;
+  const newBalance = freshUser.balance + boundedReward;
+  const nextAdsWatched = (freshUser.adsWatchedCount ?? 0) + 1;
 
   try {
     let shouldQualifyReferral = false;
     if (nextAdsWatched >= REFERRAL_UNLOCK_ADS) {
       try {
-        const myRefSnap = await getDoc(doc(db, 'referrals', user.uid));
+        const myRefSnap = await getDoc(doc(db, 'referrals', freshUser.uid));
         if (myRefSnap.exists() && myRefSnap.data()?.status === 'pending') {
           shouldQualifyReferral = true;
         }
@@ -1026,26 +1043,26 @@ export async function claimRewardedAdBonus(params: {
     const batch = writeBatch(db);
     batch.set(doc(db, 'point_ledger', ledgerId), {
       id: ledgerId,
-      userId: user.uid,
-      userHandle: user.handle,
+      userId: freshUser.uid,
+      userHandle: freshUser.handle,
       type: 'ad_watch',
       amount: boundedReward,
       balanceAfter: newBalance,
       title: sourceTitle ? sourceTitle.slice(0, 80) : `${providerName.slice(0, 40)} Ad Reward`,
       subtitle: `Video #${nextAdsWatched} · ${providerName} (${zoneId || 'verified'})`,
       referenceId: `ad_${today}_${nextAdsWatched}_s${watchNumber}`,
-      actorId: user.uid,
+      actorId: freshUser.uid,
       createdAt: serverTimestamp(),
     });
-    batch.update(doc(db, 'users', user.uid), {
+    batch.update(doc(db, 'users', freshUser.uid), {
       balance: newBalance,
-      xp: user.xp + boundedXp,
+      xp: freshUser.xp + boundedXp,
       adsWatchedCount: nextAdsWatched,
       lastLedgerId: ledgerId,
       updatedAt: serverTimestamp(),
     });
     if (shouldQualifyReferral) {
-      batch.update(doc(db, 'referrals', user.uid), { status: 'qualified' });
+      batch.update(doc(db, 'referrals', freshUser.uid), { status: 'qualified' });
     }
     await batch.commit();
     return boundedReward;

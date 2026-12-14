@@ -356,7 +356,7 @@ export function MiningTycoonGame({
         disabled={totalMinedCash === 0 || Boolean(watchingAd)}
         onClick={() =>
           onFinish(
-            totalMinedCash,
+            Math.max(10, totalMinedCash),
             estimatedPts,
             `Mined ${totalMinedCash} total cash with ${swings} swings`
           )

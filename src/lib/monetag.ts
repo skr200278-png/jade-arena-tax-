@@ -76,7 +76,7 @@ export function ensureMonetagSdk(rawZoneId?: string | null): Promise<MonetagShow
         resolve(fn);
         return;
       }
-      if (Date.now() - startedAt > 5500) {
+      if (Date.now() - startedAt > 10000) {
         resolve(null);
         return;
       }
@@ -156,7 +156,7 @@ export async function showMonetagRewardedAd(params?: {
     const result = await Promise.race<MonetagShowResult>([
       fn(args),
       new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error('Ad timed out')), 25000)
+        window.setTimeout(() => reject(new Error('Ad timed out')), 45000)
       ),
     ]);
 

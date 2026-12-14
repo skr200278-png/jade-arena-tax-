@@ -534,7 +534,9 @@ export async function applyThousandAdEconomyAsAdmin(
       .find(
         (ad) =>
           ad.placementType !== 'banner' &&
-          !ad.providerName.toLowerCase().includes('adsgram')
+          !ad.providerName.toLowerCase().includes('adsgram') &&
+          !ad.providerName.toLowerCase().includes('adsterra') &&
+          !ad.id.toLowerCase().includes('adsterra')
       );
 
     if (monetagRewarded) {

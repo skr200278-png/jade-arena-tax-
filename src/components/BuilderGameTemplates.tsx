@@ -59,7 +59,8 @@ export function QuizTemplateGame({
       if (idx + 1 >= questions.length) {
         const ratio = nextCorrect / questions.length;
         const pts = Math.round(Math.min(maxRewardLimit, rewardPoints * ratio));
-        onFinish(nextCorrect, pts, `Answered ${nextCorrect}/${questions.length} correctly`);
+        const normScore = nextCorrect > 0 ? Math.round(ratio * 100) : 0;
+        onFinish(normScore, pts, `Answered ${nextCorrect}/${questions.length} correctly`);
       } else {
         setCorrectCount(nextCorrect);
         setPicked(null);
@@ -218,7 +219,8 @@ export function NumberPuzzleTemplateGame({
         type="button"
         onClick={() => {
           const partial = Math.round((correctTiles / 8) * (rewardPoints * 0.6));
-          onFinish(correctTiles, partial, `Aligned ${correctTiles}/8 tiles in ${moves} moves`);
+          const normScore = correctTiles > 0 ? Math.round((correctTiles / 8) * 100) : 0;
+          onFinish(normScore, partial, `Aligned ${correctTiles}/8 tiles in ${moves} moves`);
         }}
         className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-xs font-semibold text-slate-300"
       >
@@ -269,7 +271,8 @@ export function TapChallengeTemplateGame({
       finishedRef.current = true;
       const count = tapsRef.current;
       const pts = Math.min(maxRewardLimit, Math.round((count / targetTaps) * rewardPoints));
-      onFinishRef.current(count, pts, `Landed ${count} rapid taps in ${duration}s`);
+      const normScore = count > 0 ? Math.max(count, Math.round((count / targetTaps) * 100)) : 0;
+      onFinishRef.current(normScore, pts, `Landed ${count} rapid taps in ${duration}s`);
     }
   }, [timeLeft, duration, maxRewardLimit, rewardPoints, targetTaps]);
 
@@ -353,7 +356,7 @@ export function SpinWheelTemplateGame({
 
     timerRef.current = window.setTimeout(() => {
       const won = Math.min(maxRewardLimit, prizes[winnerIdx]);
-      onFinish(won, won, `Wheel landed on +${won} PTS`);
+      onFinish(100, won, `Wheel landed on +${won} PTS`);
     }, 2400);
   };
 
@@ -470,11 +473,13 @@ export function WordPuzzleTemplateGame({
 
       timerRef.current = window.setTimeout(() => {
         if (roundIdx + 1 >= roundWords.length) {
+          const ratio = nextSolved / roundWords.length;
           const pts = Math.min(
             maxRewardLimit,
-            Math.round((nextSolved / roundWords.length) * rewardPoints)
+            Math.round(ratio * rewardPoints)
           );
-          onFinish(nextSolved, pts, `Unscrambled ${nextSolved}/${roundWords.length} words`);
+          const normScore = nextSolved > 0 ? Math.round(ratio * 100) : 0;
+          onFinish(normScore, pts, `Unscrambled ${nextSolved}/${roundWords.length} words`);
         } else {
           setSolvedCount(nextSolved);
           const nextW = roundWords[roundIdx + 1];

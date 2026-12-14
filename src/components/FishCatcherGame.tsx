@@ -362,7 +362,7 @@ export function FishCatcherGame({
         disabled={totalCatches === 0 || Boolean(watchingAd)}
         onClick={() =>
           onFinish(
-            totalCatches,
+            Math.max(10, totalCatches * 10),
             estimatedPts,
             `Caught ${totalCatches} fish at max depth ${state.maxDepth}m`
           )

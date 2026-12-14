@@ -592,7 +592,7 @@ export function MiniFarmLifeGame({
         disabled={harvestCount === 0 || Boolean(watchingBoost)}
         onClick={() =>
           onFinish(
-            roundScore,
+            Math.max(harvestCount * 10, roundScore),
             estimatedPts,
             `Farm Lv.${farm.level} · Harvested ${harvestCount} crop(s)`
           )

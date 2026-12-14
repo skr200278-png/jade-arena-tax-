@@ -12,6 +12,14 @@ import {
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  ADSTERRA_SMART_LINK_DOC_ID,
+  DEFAULT_ADSTERRA_DAILY_LIMIT,
+  DEFAULT_ADSTERRA_REWARD_PTS,
+  DEFAULT_ADSTERRA_SMART_LINK,
+  isAdsterraSlot,
+  normalizeAdsterraSmartLinkUrl,
+} from '../../lib/adsterraSmartLink';
+import {
   deleteAdvertisementAsAdmin,
   flagReferralAsAdmin,
   saveAdvertisementAsAdmin,
@@ -49,6 +57,25 @@ export function AdminReferralsAdsPanel({
   const [flaggingRef, setFlaggingRef] = useState<ReferralItem | null>(null);
   const [flagReason, setFlagReason] = useState('');
 
+  const existingAdsterra = ads.find((a) => isAdsterraSlot(a));
+  const [smartLinkUrl, setSmartLinkUrl] = useState(
+    existingAdsterra?.sdkOrSlotId || DEFAULT_ADSTERRA_SMART_LINK
+  );
+  const [smartLinkReward, setSmartLinkReward] = useState(
+    String(
+      existingAdsterra && existingAdsterra.rewardPerView > 0
+        ? existingAdsterra.rewardPerView
+        : DEFAULT_ADSTERRA_REWARD_PTS
+    )
+  );
+  const [smartLinkLimit, setSmartLinkLimit] = useState(
+    String(existingAdsterra?.dailyUserLimit || DEFAULT_ADSTERRA_DAILY_LIMIT)
+  );
+  const [smartLinkActive, setSmartLinkActive] = useState(
+    existingAdsterra ? existingAdsterra.active && existingAdsterra.rewardPerView > 0 : true
+  );
+  const [savingSmartLink, setSavingSmartLink] = useState(false);
+
   // Detect suspicious burst patterns per referrer
   const referrerCounts = referrals.reduce<Record<string, number>>((acc, r) => {
     acc[r.referrerUid] = (acc[r.referrerUid] || 0) + 1;
@@ -57,6 +84,55 @@ export function AdminReferralsAdsPanel({
 
   const totalImpressions = ads.reduce((s, a) => s + (a.verifiedImpressions || 0), 0);
   const totalRevenue = ads.reduce((s, a) => s + (a.verifiedRevenueUsd || 0), 0);
+
+  const handleSaveSmartLink = async (e: FormEvent) => {
+    e.preventDefault();
+    const normalizedUrl = normalizeAdsterraSmartLinkUrl(smartLinkUrl);
+    if (normalizedUrl.length > 160) {
+      onToast('Smart Link URL must be 160 characters or fewer.');
+      return;
+    }
+    setSavingSmartLink(true);
+    try {
+      const parsedReward = Math.max(
+        5,
+        Math.min(20, Math.round(Number(smartLinkReward) || DEFAULT_ADSTERRA_REWARD_PTS))
+      );
+      const parsedLimit = Math.max(
+        1,
+        Math.min(100, Math.round(Number(smartLinkLimit) || DEFAULT_ADSTERRA_DAILY_LIMIT))
+      );
+      await saveAdvertisementAsAdmin(
+        {
+          id: existingAdsterra?.id || ADSTERRA_SMART_LINK_DOC_ID,
+          providerName: 'Adsterra',
+          placementName: 'Adsterra Smart Spin',
+          placementType: 'interstitial',
+          rewardPerView: smartLinkActive ? parsedReward : 0,
+          dailyUserLimit: parsedLimit,
+          sdkOrSlotId: normalizedUrl,
+          active: true,
+          verifiedImpressions: existingAdsterra?.verifiedImpressions ?? 0,
+          verifiedRevenueUsd: existingAdsterra?.verifiedRevenueUsd ?? 0,
+        },
+        !existingAdsterra,
+        adminUser
+      );
+      setSmartLinkUrl(normalizedUrl);
+      await onRefresh();
+      onToast(
+        smartLinkActive
+          ? 'Adsterra Smart Link Spin updated'
+          : 'Adsterra Smart Link Spin paused'
+      );
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : 'Unable to save Adsterra Smart Link'
+      );
+    } finally {
+      setSavingSmartLink(false);
+    }
+  };
 
   const openNewAd = () => {
     setEditingAd(null);
@@ -208,6 +284,84 @@ export function AdminReferralsAdsPanel({
               Add Slot
             </button>
           </div>
+
+          {/* Dedicated Adsterra Smart Link Spin Configuration */}
+          <form
+            onSubmit={handleSaveSmartLink}
+            className="space-y-2.5 rounded-2xl border border-amber-400/30 bg-gradient-to-br from-[#171A2F] to-[#0D172B] p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-xs font-bold text-amber-300">
+                  Adsterra Smart Link Spin (No Monetag Ads)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Runs strictly isolated from Monetag across Home &amp; Tasks.
+                </p>
+              </div>
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={smartLinkActive}
+                  onChange={(e) => setSmartLinkActive(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                {smartLinkActive ? 'Active' : 'Paused'}
+              </label>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-300">
+                Adsterra Smart Link URL
+              </label>
+              <input
+                type="url"
+                value={smartLinkUrl}
+                onChange={(e) => setSmartLinkUrl(e.target.value)}
+                placeholder={DEFAULT_ADSTERRA_SMART_LINK}
+                required
+                className="min-h-[38px] w-full rounded-xl border border-white/10 bg-[#081020] px-3 font-mono text-[11px] text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Reward PTS (5–20)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={20}
+                  value={smartLinkReward}
+                  onChange={(e) => setSmartLinkReward(e.target.value)}
+                  className="min-h-[38px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">
+                  Daily Spin Limit
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={smartLinkLimit}
+                  onChange={(e) => setSmartLinkLimit(e.target.value)}
+                  className="min-h-[38px] w-full rounded-xl border border-white/10 bg-[#081020] px-2.5 font-mono text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSmartLink}
+              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-bold text-slate-950 transition-transform active:scale-95 disabled:opacity-60"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {savingSmartLink ? 'Saving Adsterra Link...' : 'Save Adsterra Smart Link'}
+            </button>
+          </form>
 
           {ads.length === 0 ? (
             <div className="rounded-2xl border border-white/[0.08] bg-[#0D172B]/90 p-5 text-center text-xs text-slate-400">

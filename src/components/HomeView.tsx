@@ -30,6 +30,7 @@ import type {
   UserProfile,
 } from '../types';
 import { AdsterraBanner } from './AdsterraBanner';
+import { AdsterraSmartSpinCard } from './AdsterraSmartSpinCard';
 import { GameArtwork } from './GameArtwork';
 import { VideoBoostersCard } from './VideoBoostersCard';
 
@@ -55,6 +56,13 @@ interface HomeViewProps {
   chestCooldownSec: number;
   spinCooldownSec: number;
   busyBooster: 'chest' | 'spin' | null;
+  adsterraEnabled: boolean;
+  adsterraLinkUrl: string;
+  adsterraRewardPts: number;
+  adsterraDailyLimit: number;
+  adsterraSpinsToday: number;
+  adsterraCooldownSec: number;
+  busyAdsterra: boolean;
   adFree?: boolean;
   copiedReferral: boolean;
   customMatchesCount?: number;
@@ -68,6 +76,7 @@ interface HomeViewProps {
   onWatchAd: () => void;
   onOpenChest: () => Promise<boolean>;
   onSpinWheel: (bonusXp: number) => Promise<boolean>;
+  onClaimAdsterraSpin: (bonusXp: number) => Promise<boolean>;
   onSignIn: () => void;
 }
 
@@ -93,6 +102,13 @@ export function HomeView({
   chestCooldownSec,
   spinCooldownSec,
   busyBooster,
+  adsterraEnabled,
+  adsterraLinkUrl,
+  adsterraRewardPts,
+  adsterraDailyLimit,
+  adsterraSpinsToday,
+  adsterraCooldownSec,
+  busyAdsterra,
   adFree = false,
   copiedReferral,
   customMatchesCount = 0,
@@ -106,6 +122,7 @@ export function HomeView({
   onWatchAd,
   onOpenChest,
   onSpinWheel,
+  onClaimAdsterraSpin,
   onSignIn,
 }: HomeViewProps) {
   const balance = profile?.balance ?? 0;
@@ -290,6 +307,22 @@ export function HomeView({
         busySource={busyBooster}
         onOpenChest={onOpenChest}
         onSpinWheel={onSpinWheel}
+        onSignIn={onSignIn}
+      />
+
+      {/* Dedicated Adsterra Smart Link Spin (Zero Monetag Ads) */}
+      <AdsterraSmartSpinCard
+        uid={profile?.uid}
+        signedIn={Boolean(profile)}
+        adFree={adFree}
+        enabled={adsterraEnabled}
+        smartLinkUrl={adsterraLinkUrl}
+        rewardPts={adsterraRewardPts}
+        dailyLimit={adsterraDailyLimit}
+        spinsToday={adsterraSpinsToday}
+        cooldownSec={adsterraCooldownSec}
+        busy={busyAdsterra}
+        onClaimSpin={onClaimAdsterraSpin}
         onSignIn={onSignIn}
       />
 
